@@ -15,6 +15,7 @@ import vn.auracam.s24.gl.Gl
 import vn.auracam.s24.gl.Shader
 import vn.auracam.s24.gl.Tex
 import vn.auracam.s24.ml.SegmentationProcessor
+import vn.auracam.s24.pipeline.AutoTone
 import vn.auracam.s24.pipeline.CompositePipeline
 import vn.auracam.s24.pipeline.Look
 import vn.auracam.s24.pipeline.Quality
@@ -30,7 +31,7 @@ import kotlin.math.min
 /** Độ nóng của máy, từ mát tới rất nóng. */
 enum class Heat { COOL, WARM, HOT }
 
-class PreviewStatus(val fps: Int, val person: Boolean)
+class PreviewStatus(val fps: Int, val person: Boolean, val dark: Boolean = false)
 
 /**
  * Khung xem trước. Máy ảnh đổ thẳng vào GPU, bản thu nhỏ của cùng khung đó được đưa đi nhận diện,
@@ -43,7 +44,7 @@ class PreviewRenderer(private val context: Context, private val vision: Segmenta
 
     private var egl: Egl? = null
     private lateinit var gl: Gl; private lateinit var pipe: CompositePipeline; private lateinit var camera: Shader
-    private var input: Input? = null; private var upright: Fbo? = null; private val matrix = FloatArray(16)
+    private var input: Input? = null; private var upright: Fbo? = null; private var lit: Fbo? = null; private var tone = AutoTone.NONE; private val matrix = FloatArray(16)
     private var outW = 0; private var outH = 0
     private var video: VideoBackdrop? = null
     private var look = Look(); private var split = 0f; private var heat = Heat.COOL
@@ -78,7 +79,7 @@ class PreviewRenderer(private val context: Context, private val vision: Segmenta
         val size = request.resolution; val oes = gl.create(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, size.width, size.height)
         val texture = SurfaceTexture(oes.id).apply { setDefaultBufferSize(size.width, size.height) }; val now = Input(texture, Surface(texture), oes, size.width, size.height)
         texture.setOnFrameAvailableListener({ runCatching { frame(now) }.onFailure { Log.e(TAG, "Lỗi vẽ khung", it); onError(it) } }, handler)
-        input = now; subjectAt = 0
+        input = now; subjectAt = 0; tone = AutoTone.NONE
         request.provideSurface(now.surface, executor) { // máy ảnh dùng xong
             if (input === now) input = null
             texture.setOnFrameAvailableListener(null); now.surface.release(); texture.release(); oes.release()
@@ -99,14 +100,18 @@ class PreviewRenderer(private val context: Context, private val vision: Segmenta
         if (vision.idle && now - lastVision >= gap) { lastVision = now; look(u.tex[0], i) }
         if (video?.update() == true) pipe.sceneChanged()
         val shown = if (heat == Heat.HOT) look.copy(fx = emptyMap()) else look
-        pipe.render(u.tex[0], shown, (now - start) / 1000f, split, null, 0, 0, outW, outH)
+        val d = lit?.takeIf { it.w == w && it.h == h } ?: gl.fbo(w, h, mip = true).also { lit?.release(); lit = it }
+        pipe.develop(u.tex[0], tone, shown, 0.012f, d)
+        pipe.render(d.tex[0], u.tex[0], shown, (now - start) / 1000f, split, null, 0, 0, outW, outH)
         egl?.swap()
 
         frames++
-        if (now - fpsAt >= 1000) { onStatus(PreviewStatus((frames * 1000 / max(1, now - fpsAt)).toInt(), person && now - subjectAt < 1500)); frames = 0; fpsAt = now }
+        if (now - fpsAt >= 1000) { onStatus(PreviewStatus((frames * 1000 / max(1, now - fpsAt)).toInt(), person && now - subjectAt < 1500, tone.ev > 1.5f)); frames = 0; fpsAt = now }
     }
 
-    private fun look(src: Tex, from: Input) {
+    private fun look(raw: Tex, from: Input) {
+        // Đo sáng trên ảnh gốc, còn nhận diện thì nhìn khung đã làm sáng của lượt trước.
+        tone = tone.toward(AutoTone.measure(pipe.readSmall(raw, "tone", 96, 128)), if (tone === AutoTone.NONE) 1f else 0.12f); val src = lit?.tex?.get(0) ?: raw
         val body = pipe.readSmall(src, "body", SegmentationProcessor.SIDE, SegmentationProcessor.SIDE); val face = pipe.readSmall(src, "face", 288, 384)
         vision.live(body, face, { s -> handler.post { if (input === from) { person = s.stats.found; subjectAt = SystemClock.elapsedRealtime(); pipe.setSubject(s) } } }, onError)
     }

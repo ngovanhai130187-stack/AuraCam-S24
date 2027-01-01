@@ -17,11 +17,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Kết quả phân tích người của một khung hình. */
-class Subject(val mask: MaskImages, val face: FaceMap?, val stats: SubjectStats, val bounds: FloatArray?)
+class Subject(val mask: MaskImages, val face: FaceMap?, val stats: SubjectStats, val bounds: FloatArray?, val fine: Boolean = false)
 
 /** Mức chất lượng: xem trước nhẹ máy, chụp thì làm đủ. */
 enum class Quality(val work: Int, val matte: Int, val background: Int, val taps: Int) {
-    HOT(512, 320, 720, 16), PREVIEW(720, 448, 1080, 28), PHOTO(1280, 1024, 2560, 72)
+    HOT(512, 320, 720, 16), PREVIEW(720, 448, 1440, 28), PHOTO(1280, 1024, 4096, 72)
 }
 
 /**
@@ -33,6 +33,7 @@ class CompositePipeline(private val gl: Gl, initial: Quality) {
     private val copy = gl.shader("copy.frag"); private val stats = gl.shader("gf_stats.frag"); private val box = gl.shader("gf_box.frag"); private val solve = gl.shader("gf_solve.frag")
     private val blur = gl.shader("blur.frag"); private val skin = gl.shader("skin_blur.frag"); private val splitFb = gl.shader("split_fb.frag"); private val shape = gl.shader("shape.frag")
     private val backdrop = gl.shader("background.frag"); private val composite = gl.shader("beauty_and_relight.frag")
+    private val toneStats = gl.shader("tone_stats.frag"); private val toneSolve = gl.shader("tone_solve.frag"); private val dev = gl.shader("develop.frag"); private val last = gl.shader("finish.frag")
     private val pool = HashMap<String, Fbo>()
     private var mask: Tex? = null; private var parts: Tex? = null
     private val faceN = gl.texture(FaceMap.SIZE, FaceMap.SIZE); private val faceF = gl.texture(FaceMap.SIZE, FaceMap.SIZE)
@@ -40,6 +41,8 @@ class CompositePipeline(private val gl: Gl, initial: Quality) {
     private var background: Tex? = null; private var ownsBackground = false; private var light: SceneLight? = null
     private var subject: Subject? = null
     private var backdropKey: Any? = null
+    /** Mặt nạ đến từ mô hình 1024 điểm nên viền đã đúng, bộ lọc chỉ tinh chỉnh. */
+    private var fine = false
 
     var quality = initial
         set(v) { if (field != v) { field = v; pool.values.forEach(Fbo::release); pool.clear(); backdropKey = null } }
@@ -47,7 +50,7 @@ class CompositePipeline(private val gl: Gl, initial: Quality) {
     fun setSubject(s: Subject) {
         mask = upload(mask, s.mask.w, s.mask.h, s.mask.mask); parts = upload(parts, s.mask.w, s.mask.h, s.mask.parts)
         s.face?.let { gl.update(faceN, it.normals); gl.update(faceF, it.features) }
-        subject = s
+        subject = s; fine = s.fine
     }
 
     /** [tex] null là giữ nguyên nền thật. [owned] thì pipeline tự giải phóng khi đổi cảnh. */
@@ -83,12 +86,33 @@ class CompositePipeline(private val gl: Gl, initial: Quality) {
     private fun fit(w: Int, h: Int, long: Int): Pair<Int, Int> { val k = min(1f, long / max(w, h).toFloat()); return max(8, (w * k).roundToInt()) to max(8, (h * k).roundToInt()) }
 
     /**
-     * Ghép [src] (ảnh thẳng đứng, đã có mipmap) ra [to], null là màn hình vùng [x],[y],[w],[h].
-     * [split] 0..1: bên trái vạch là ảnh gốc.
+     * Làm sáng và khử nhiễu [src] (có mipmap) ra [to] (cũng có mipmap). Chạy trước phần nhận diện,
+     * nên chỗ tối cũng được mô hình nhìn rõ. [noise] là mức nhiễu ước lượng của máy ảnh.
      */
-    fun render(src: Tex, look: Look, time: Float, split: Float, to: Fbo?, x: Int, y: Int, w: Int, h: Int, strips: Int = 1, noise: Float = 0.012f) {
+    fun develop(src: Tex, tone: AutoTone, look: Look, noise: Float, to: Fbo, strips: Int = 1) {
+        val (w, h) = fit(src.w, src.h, 384); val a = fbo("tone.a", w, h, true); val b = fbo("tone.b", w, h, true); val k = look.auto
+        gl.draw(toneStats.use().tex("uSrc", src), a); val m = gauss(a.tex[0], "tone.m", w, h, h * 0.030f); gl.draw(toneSolve.use().tex("uTex", m), b); val base = gauss(b.tex[0], "tone.ab", w, h, h * 0.020f)
+        dev.use().tex("uSrc", src).tex("uBase", base).f("uPx", 1f / src.w, 1f / src.h).f("uTone", tone.ev * k, tone.lift * k, if (quality == Quality.HOT) 0f else look.denoise, noise)
+        if (strips > 1) gl.drawInStrips(dev, to, strips) else gl.draw(dev, to)
+        gl.mipmap(to.tex[0])
+    }
+
+    /** Vẽ khung cuối. [before] là ảnh chưa xử lý, hiện ở bên trái vạch [split]. */
+    fun render(src: Tex, before: Tex, look: Look, time: Float, split: Float, to: Fbo?, x: Int, y: Int, w: Int, h: Int, strips: Int = 1, noise: Float = 0.012f) {
+        val c = fbo("out", w, h); composite(src, look, time, c, w, h, strips, noise)
+        val (sw, sh) = fit(w, h, 420); val s = fbo("soft.p", sw, sh); gl.draw(copyOf(c.tex[0]), s); val soft = gauss(s.tex[0], "soft", sw, sh, sh * 0.012f, false)
+        last.use().tex("uTex", c.tex[0]).tex("uSoft", soft).f("uPx", 1f / w, 1f / h).f("uOut", w.toFloat(), h.toFloat()).f("uSeed", (time * 24f) % 61f)
+            .f("uLight", look.bright, look.contrast, look.shadows, look.highlights).f("uColor", look.warmth, look.vivid, look.vignette, 0.05f * look.grain).f("uCrisp", look.clarity, if (quality == Quality.HOT) 0f else look.sharp)
+        if (to != null && strips > 1) gl.drawInStrips(last, to, strips) else gl.draw(last, to, w, h, x, y)
+        if (split > 0f) gl.clip(x, y, (w * split).roundToInt(), h) { gl.draw(copyOf(before), to, w, h, x, y) }
+    }
+
+    /**
+     * Ghép [src] (ảnh thẳng đứng, đã có mipmap) ra [to].
+     */
+    private fun composite(src: Tex, look: Look, time: Float, to: Fbo, w: Int, h: Int, strips: Int, noise: Float) {
         val s = subject; val m = mask; val q = parts
-        if (s == null || m == null || q == null) { gl.draw(copyOf(src), to, w, h, x, y); return }
+        if (s == null || m == null || q == null) { gl.draw(copyOf(src), to); return }
         val aspect = src.w.toFloat() / src.h
         val scene = background != null && light != null && look.sceneId != Look.NO_SCENE && s.stats.found
         val (ww, wh) = fit(src.w, src.h, quality.work)
@@ -101,11 +125,11 @@ class CompositePipeline(private val gl: Gl, initial: Quality) {
 
         val (fw, fh) = fit(ww, wh, quality.work / 2)
         fun side(name: String, v: Float): Tex {
-            val p = fbo("$name.p", fw, fh, true); gl.draw(splitFb.use().tex("uSrc", small).tex("uAb", ab).tex("uMask", m).f("uSide", v), p)
+            val p = fbo("$name.p", fw, fh, true); gl.draw(splitFb.use().tex("uSrc", small).tex("uAb", ab).tex("uMask", m).f("uTrust", trust).f("uSide", v), p)
             return gauss(p.tex[0], name, fw, fh, fh * 0.011f)
         }
         val fg = side("fg", 1f); val old = side("old", 0f)
-        val sh = fbo("shape.p", fw, fh, true); gl.draw(shape.use().tex("uSrc", small).tex("uAb", ab).tex("uMask", m), sh)
+        val sh = fbo("shape.p", fw, fh, true); gl.draw(shape.use().tex("uSrc", small).tex("uAb", ab).tex("uMask", m).f("uTrust", trust), sh)
         val narrow = gauss(sh.tex[0], "shape", fw, fh, fh * 0.0045f); val wide = gauss(sh.tex[0], "wide", fw / 2, fh / 2, fh / 2 * 0.030f)
 
         var bg = src; var env = src
@@ -124,12 +148,14 @@ class CompositePipeline(private val gl: Gl, initial: Quality) {
         val c = composite.use()
         c.tex("uSrc", src).tex("uAb", ab).tex("uMask", m).tex("uParts", q).tex("uFg", fg).tex("uOldBg", old).tex("uShape", narrow).tex("uWide", wide)
             .tex("uSkinS", skinS).tex("uSkinL", skinL).tex("uFaceN", faceN).tex("uFaceF", faceF).tex("uBg", bg).tex("uEnv", env).tex("uLut", lut)
-        uniforms(c, s, look, aspect, scene, time, split, w, h, noise)
-        if (to != null && strips > 1) gl.drawInStrips(c, to, strips) else gl.draw(c, to, w, h, x, y)
+        uniforms(c, s, look, aspect, scene, time, w, h, noise)
+        if (strips > 1) gl.drawInStrips(c, to, strips) else gl.draw(c, to)
     }
 
+    private val trust get() = if (fine) 0.32f else 0.55f
+
     private fun matteModel(src: Tex, m: Tex): Tex {
-        val (gw, gh) = fit(src.w, src.h, quality.matte); val r = max(3, (gh * 0.014f).roundToInt())
+        val (gw, gh) = fit(src.w, src.h, quality.matte); val r = max(3, (gh * if (fine) 0.008f else 0.014f).roundToInt())
         val a = fbo("gf.a", gw, gh, count = 4, precise = true); val b = fbo("gf.b", gw, gh, count = 4, precise = true)
         gl.draw(stats.use().tex("uSrc", src).tex("uMask", m), a)
         fun pass(from: Fbo, to: Fbo, dx: Int, dy: Int) { box.use(); from.tex.forEachIndexed { i, t -> box.tex("uT$i", t) }; gl.draw(box.int2("uDir", dx, dy).int("uRadius", r), to) }
@@ -154,21 +180,21 @@ class CompositePipeline(private val gl: Gl, initial: Quality) {
             .f("uRadius", r * sy * plate.h / plate.w, r * sy).int("uTaps", quality.taps), to)
     }
 
-    private fun uniforms(c: Shader, s: Subject, look: Look, aspect: Float, scene: Boolean, time: Float, split: Float, w: Int, h: Int, noise: Float) {
+    private fun uniforms(c: Shader, s: Subject, look: Look, aspect: Float, scene: Boolean, time: Float, w: Int, h: Int, noise: Float) {
         val l = light ?: NEUTRAL; val k = look.realism; val match = Harmonizer.match(s.stats, l, k); val f = s.face
-        c.f("uScene", if (scene) 1f else 0f).f("uAspect", aspect).f("uOut", w.toFloat(), h.toFloat()).f("uTime", time).f("uSplit", split).f("uSeed", (time * 24f) % 61f)
+        c.f("uScene", if (scene) 1f else 0f).f("uAspect", aspect).f("uOut", w.toFloat(), h.toFloat()).f("uTime", time).f("uTrust", trust).f("uSeed", (time * 24f) % 61f)
         if (f != null) c.f("uFaceBox", f.box[0], f.box[1], f.box[2], f.box[3]).f("uJaw", f.jaw[0], f.jaw[1], f.jaw[2], look.jaw * 0.075f).f("uJawAxis", f.axis[0], f.axis[1])
         else c.f("uFaceBox", 0f, 0f, 0f, 0f).f("uJaw", 0f, 0f, 1f, 0f).f("uJawAxis", 1f, 0f)
         c.f("uBeauty", look.smooth, look.eyes, look.tone, look.sculpt)
         val sk = s.stats.skin; c.f("uSkinMean", Pixels.toSrgb(sk.r), Pixels.toSrgb(sk.g), Pixels.toSrgb(sk.b))
         c.f("uGain", match.gain.r, match.gain.g, match.gain.b).f("uGamma", match.gamma).f("uSat", match.sat)
         c.f("uLightDir", l.x, -l.y, l.z).f("uLightColor", l.color.r, l.color.g, l.color.b).f("uAmbient", l.ambient.r, l.ambient.g, l.ambient.b).f("uShadowTint", l.shadow.r, l.shadow.g, l.shadow.b)
-        c.f("uRelight", 0.95f * k, look.rim * 1.9f, 0.55f * k, l.haze * k).f("uLightPos", l.u, l.v).f("uFall", 0.45f * k * (1f - l.key / 0.14f).coerceIn(0f, 1f))
+        c.f("uRelight", 0.95f * k, look.rim * 1.9f, 0.55f * k, l.haze * k).f("uLightPos", l.u, l.v).f("uFall", 0.25f * k * (1f - l.key / 0.14f).coerceIn(0f, 1f))
         fun fx(x: Fx) = look.fx[x] ?: 0f
-        c.f("uFx", fx(Fx.DUST), fx(Fx.BOKEH), fx(Fx.BEAM), fx(Fx.MIST)).f("uPetal", fx(Fx.PETAL))
+        c.f("uFx", fx(Fx.DUST), fx(Fx.BOKEH), fx(Fx.BEAM), fx(Fx.MIST)).f("uFx2", fx(Fx.PETAL), fx(Fx.SNOW), fx(Fx.SPARK), fx(Fx.RAIN))
         val b = s.bounds
         if (b != null && b[3] < 0.97f && b[3] - b[1] > 0.35f) c.f("uFeet", (b[0] + b[2]) / 2, b[3] - 0.006f, min((b[2] - b[0]) * 0.5f, 0.24f), 0.45f * k) else c.f("uFeet", 0f, 0f, 1f, 0f)
-        c.f("uGrain", 0.012f + 0.05f * look.grain * if (look.grain > 0f) 1f else 0f).f("uBgNoise", if (scene) noise else 0f).f("uLutMix", if (look.lut == "none") 0f else look.lutAmount)
+        c.f("uBgNoise", if (scene) noise else 0f).f("uLutMix", if (look.lut == "none") 0f else look.lutAmount)
     }
 
     private fun copyOf(t: Tex, rect: FloatArray = FULL) = copy.use().tex("uTex", t).f("uRect", rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])
@@ -180,7 +206,7 @@ class CompositePipeline(private val gl: Gl, initial: Quality) {
 
     fun release() {
         pool.values.forEach(Fbo::release); pool.clear(); setScene(null, null); listOfNotNull(mask, parts, faceN, faceF, lut).forEach(Tex::release)
-        listOf(copy, stats, box, solve, blur, skin, splitFb, shape, backdrop, composite).forEach(Shader::release)
+        listOf(copy, stats, box, solve, blur, skin, splitFb, shape, backdrop, composite, toneStats, toneSolve, dev, last).forEach(Shader::release)
     }
 
     private companion object {

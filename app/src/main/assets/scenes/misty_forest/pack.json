@@ -35,5 +35,5 @@
  },
  "lut": "soft_film",
  "lutAmount": 0.6,
- "blur": 0.22
+ "blur": 0.1
 }

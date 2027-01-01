@@ -1,0 +1,40 @@
+{
+ "format": 1,
+ "id": "moon_forest",
+ "name": "Rừng trăng xanh",
+ "background": "bg.webp",
+ "light": {
+  "x": 0.05,
+  "y": 0.72,
+  "z": -0.3,
+  "u": 0.53,
+  "v": 0.2,
+  "color": [
+   0.74,
+   1.02,
+   1.34
+  ],
+  "ambient": [
+   0.46,
+   0.72,
+   0.9
+  ],
+  "shadow": [
+   0.002,
+   0.006,
+   0.012
+  ],
+  "key": 0.1,
+  "contrast": 1.03,
+  "haze": 0.06,
+  "kelvin": 9000
+ },
+ "fx": {
+  "mist": 0.3,
+  "dust": 0.35,
+  "beam": 0.3
+ },
+ "lut": "moon_blue",
+ "lutAmount": 0.45,
+ "blur": 0.08
+}

@@ -1,0 +1,39 @@
+{
+ "format": 1,
+ "id": "moon_lantern",
+ "name": "Đêm hoa đăng",
+ "background": "bg.webp",
+ "light": {
+  "x": 0.35,
+  "y": 0.55,
+  "z": -0.15,
+  "u": 0.7,
+  "v": 0.165,
+  "color": [
+   1.38,
+   0.95,
+   0.58
+  ],
+  "ambient": [
+   0.72,
+   0.56,
+   0.66
+  ],
+  "shadow": [
+   0.008,
+   0.004,
+   0.01
+  ],
+  "key": 0.1,
+  "contrast": 1.04,
+  "haze": 0.03,
+  "kelvin": 3400
+ },
+ "fx": {
+  "bokeh": 0.35,
+  "dust": 0.35
+ },
+ "lut": "moon_gold",
+ "lutAmount": 0.4,
+ "blur": 0.08
+}

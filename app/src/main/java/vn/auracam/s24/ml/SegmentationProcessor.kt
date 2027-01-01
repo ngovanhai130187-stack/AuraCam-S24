@@ -15,8 +15,11 @@ import vn.auracam.s24.pipeline.Subject
 import vn.auracam.s24.pipeline.SubjectStats
 import vn.auracam.s24.scene.Pixels
 import vn.auracam.s24.vision.BodyParts
+import vn.auracam.s24.vision.Cutout
 import vn.auracam.s24.vision.Face
 import vn.auracam.s24.vision.FaceMapper
+import vn.auracam.s24.vision.Keep
+import vn.auracam.s24.vision.Stroke
 import vn.auracam.s24.vision.SubjectMask
 import java.nio.ByteOrder
 import java.util.concurrent.Callable
@@ -27,11 +30,15 @@ import kotlin.math.roundToInt
 /** Đọc một vùng (trái, trên, phải, dưới) của ảnh về khổ nhỏ cho mô hình. */
 typealias RegionReader = (rect: FloatArray, w: Int, h: Int) -> Pixels
 
+/** Những gì mô hình thấy trong một tấm ảnh, chưa quyết định giữ gì. Giữ lại được để sửa viền mà không phải nhận diện lại. */
+class Sight(val parts: BodyParts, val cut: Cutout?, val faces: List<Face>, val aspect: Float)
+
 /**
  * Tìm người, tóc, da, áo và khuôn mặt bằng MediaPipe, chạy ngay trên máy.
  * Hai mô hình nằm trên một luồng riêng; mô hình tách người dùng GPU, máy không chạy được thì lùi về CPU.
  */
 class SegmentationProcessor(private val context: Context) {
+    private val net = MatteNet(context)
     private val thread = Executors.newSingleThreadExecutor { Thread(it, "nhan-dien") }
     private val busy = AtomicBoolean()
     private var segmenter: ImageSegmenter? = null
@@ -47,7 +54,7 @@ class SegmentationProcessor(private val context: Context) {
         if (!busy.compareAndSet(false, true)) return
         thread.execute {
             try {
-                val p = segment(body).smoothed(lastParts); lastParts = p
+                val p = segment(body).smoothed(lastParts); lastParts = p; p.alpha = SubjectMask.clean(p)
                 // Khuôn mặt đổi chậm hơn hình bóng; đang có mặt thì soi lại cách một khung.
                 if (lastFaces.isEmpty() || count++ % 2 == 0) lastFaces = faces(face)
                 val s = SubjectStats.measure(body, p).smoothed(lastStats); lastStats = s
@@ -60,25 +67,35 @@ class SegmentationProcessor(private val context: Context) {
     fun forget() { thread.execute { lastParts = null; lastStats = null; lastFaces = emptyList() } }
 
     /**
-     * Ảnh chụp: soi cả ảnh, rồi soi riêng vùng người và vùng đầu để tóc rõ hơn.
+     * Ảnh chụp: soi cả ảnh, soi riêng vùng người và vùng đầu, rồi lấy viền mịn từ [MatteNet].
      * [read] được gọi trên luồng đang gọi hàm này, là luồng GL.
      */
-    fun photo(w: Int, h: Int, read: RegionReader): Subject {
+    fun photo(w: Int, h: Int, keep: Keep, read: RegionReader): Sight {
         val aspect = w / h.toFloat(); val full = floatArrayOf(0f, 0f, 1f, 1f)
         val small = read(full, SIDE, SIDE); var p = on { segment(small) }
         val k = 960f / maxOf(w, h); val f = read(full, (w * k).roundToInt(), (h * k).roundToInt()); val found = on { faces(f) }
         val mw = if (w >= h) MASK else (MASK * aspect).roundToInt(); val mh = if (h >= w) MASK else (MASK / aspect).roundToInt()
-        val stats = SubjectStats.measure(small, p)
-        val b = p.bounds(0.4f)
+        val b = p.bounds(0.4f); var focus = full
         fun closer(box: FloatArray) { val px = read(box, SIDE, SIDE); val c = on { segment(px) }; p = SubjectMask.refine(p, c, box, mw, mh) }
         if (b != null) {
             val px = (b[2] - b[0]) * 0.18f + 0.02f; val py = (b[3] - b[1]) * 0.12f + 0.02f
             val body = floatArrayOf(maxOf(0f, b[0] - px), maxOf(0f, b[1] - py), minOf(1f, b[2] + px), minOf(1f, b[3] + py))
-            if ((body[2] - body[0]) * (body[3] - body[1]) < 0.55f) closer(body)
+            if ((body[2] - body[0]) * (body[3] - body[1]) < 0.55f) { closer(body); if (keep != Keep.ANY) focus = body }
             found.sortedByDescending { FaceMapper.width(it, aspect) }.forEach { closer(SubjectMask.headBox(it, aspect)) }
         }
-        return Subject(SubjectMask.images(p), mapper.map(found, aspect), stats, b)
+        if (p.w != mw || p.h != mh) p = SubjectMask.refine(p, p, full, mw, mh) // luôn làm việc ở khổ mặt nạ lớn
+        val cut = if (b != null || keep == Keep.ANY) net.cut(read(focus, MatteNet.SIDE, MatteNet.SIDE), focus) else null
+        return Sight(p, cut, found, aspect)
     }
+
+    /** Quyết định phần giữ lại, tô thêm nét cọ của người dùng, rồi dựng mặt nạ cho GPU. [small] là ảnh thu nhỏ để đo màu. */
+    fun decide(s: Sight, keep: Keep, strokes: List<Stroke>, small: Pixels): Subject {
+        val p = s.parts; val a = SubjectMask.fuse(p, s.cut, keep); p.alpha = if (strokes.isEmpty()) a else SubjectMask.paint(a, p.w, p.h, strokes)
+        return Subject(SubjectMask.images(p), mapper.map(s.faces, s.aspect), SubjectStats.measure(small, p), p.bounds(), s.cut != null)
+    }
+
+    /** Trả bớt bộ nhớ khi app xuống nền. */
+    fun trim() = net.close()
 
     private fun <T> on(f: () -> T): T = try { thread.submit(Callable(f)).get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
 
@@ -109,7 +126,7 @@ class SegmentationProcessor(private val context: Context) {
 
     private fun image(p: Pixels): MPImage { p.data.rewind(); return BitmapImageBuilder(Bitmap.createBitmap(p.w, p.h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(p.data); p.data.rewind() }).build() }
 
-    fun release() { thread.execute { segmenter?.close(); landmarker?.close(); segmenter = null; landmarker = null }; thread.shutdown() }
+    fun release() { thread.execute { segmenter?.close(); landmarker?.close(); segmenter = null; landmarker = null; net.close() }; thread.shutdown() }
 
     companion object {
         const val SIDE = 256

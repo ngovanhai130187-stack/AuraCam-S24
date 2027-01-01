@@ -1,5 +1,5 @@
 """Chạy mô hình của app trên một ảnh rồi ghi kết quả cho module host.
-   python segment.py <ảnh> <thư mục ra>   (cần pip install mediapipe pillow numpy)"""
+   python segment.py <ảnh> <thư mục ra>   (cần pip install mediapipe onnxruntime pillow numpy)"""
 import sys, os, numpy as np, mediapipe as mp
 from PIL import Image
 from mediapipe.tasks import python as T
@@ -22,4 +22,10 @@ if r.face_landmarks:  # vùng đầu, cùng công thức với HeadCrop trong ap
     f = r.face_landmarks[0]; x0, x1 = min(p.x for p in f), max(p.x for p in f); y0, y1 = min(p.y for p in f), max(p.y for p in f); cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     s = max((x1 - x0) * w, (y1 - y0) * h) * 1.35; b = [max(0, cx - s / w), max(0, cy - s / h), min(1, cx + s / w), min(1, cy + s / h)]
     parts(im.crop((int(b[0] * w), int(b[1] * h), int(b[2] * w), int(b[3] * h))), out + '/crop.bin'); open(out + '/crop.txt', 'w').write(' '.join(f'{v:.6f}' for v in b))
+net = M + 'isnet.onnx'
+if os.path.exists(net):
+    import onnxruntime as ort
+    x = (np.asarray(im.resize((1024, 1024), Image.BILINEAR), np.float32) / 255 - 0.5).transpose(2, 0, 1)[None]
+    a = ort.InferenceSession(net, providers=['CPUExecutionProvider']).run(None, {'input_image': x})[0][0, 0]
+    open(out + '/cut.bin', 'wb').write(np.array([1024, 1024], '<i4').tobytes() + a.astype('<f4').tobytes())
 print(w, h, len(r.face_landmarks), 'khuôn mặt')

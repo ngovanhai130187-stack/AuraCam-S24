@@ -35,5 +35,5 @@
  },
  "lut": "teal_glow",
  "lutAmount": 0.5,
- "blur": 0.25
+ "blur": 0.1
 }

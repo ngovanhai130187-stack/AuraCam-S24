@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,6 +49,7 @@ import vn.auracam.s24.ui.Moon
 import vn.auracam.s24.ui.Panel
 import vn.auracam.s24.ui.ReviewScreen
 import vn.auracam.s24.ui.SettingsScreen
+import vn.auracam.s24.ui.VolumeKey
 
 class MainActivity : ComponentActivity() {
     private val vm: CameraViewModel by viewModels()
@@ -63,9 +65,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && !granted()) ask.launch(Manifest.permission.CAMERA)
         setContent {
             MaterialTheme(darkColorScheme(primary = Aura, onPrimary = Ink, surface = Panel, onSurface = Moon, background = Ink)) {
-                var page by rememberSaveable { mutableStateOf("camera") }; val bar = remember { SnackbarHostState() }
+                var page by rememberSaveable { mutableStateOf("camera") }; val bar = remember { SnackbarHostState() }; var seen by rememberSaveable { mutableIntStateOf(0) }
                 onCamera = page == "camera" && allowed
                 LaunchedEffect(allowed) { if (allowed) vm.start(this@MainActivity) }
+                LaunchedEffect(vm.openReview) { if (vm.openReview > seen) { seen = vm.openReview; page = "review" } }
                 LaunchedEffect(vm.message) { vm.message?.let { bar.showSnackbar(it); vm.message = null } }
                 Box(Modifier.fillMaxSize().background(Ink)) {
                     when {
@@ -89,11 +92,15 @@ class MainActivity : ComponentActivity() {
     private fun granted() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     override fun onResume() { super.onResume(); allowed = granted(); vm.renderer.pause(false); vm.updater.check(quiet = true) }
     override fun onPause() { vm.renderer.pause(true); super.onPause() }
+    override fun onStop() { vm.background(); super.onStop() }
 
-    /** Phím âm lượng là nút chụp, như máy ảnh Samsung. */
+    /** Phím âm lượng: chụp, zoom hay để nguyên là tùy trong Cài đặt. */
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
-        if (onCamera && (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_CAMERA)) { if (e.repeatCount == 0) vm.shoot(); return true }
-        return super.onKeyDown(code, e)
+        if (!handles(code)) return super.onKeyDown(code, e)
+        if (code == KeyEvent.KEYCODE_CAMERA || vm.options.volume == VolumeKey.SHOOT) { if (e.repeatCount == 0) vm.shoot() }
+        else vm.camera.setZoom(vm.camera.state.value.zoom * if (code == KeyEvent.KEYCODE_VOLUME_UP) 1.06f else 1 / 1.06f)
+        return true
     }
-    override fun onKeyUp(code: Int, e: KeyEvent) = onCamera && (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP) || super.onKeyUp(code, e)
+    override fun onKeyUp(code: Int, e: KeyEvent) = handles(code) || super.onKeyUp(code, e)
+    private fun handles(code: Int) = onCamera && (code == KeyEvent.KEYCODE_CAMERA || (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP) && vm.options.volume != VolumeKey.VOLUME)
 }

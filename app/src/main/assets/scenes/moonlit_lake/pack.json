@@ -33,7 +33,7 @@
   "mist": 0.35,
   "dust": 0.15
  },
- "lut": "moon_silver",
- "lutAmount": 0.55,
- "blur": 0.22
+ "lut": "moon_blue",
+ "lutAmount": 0.4,
+ "blur": 0.1
 }

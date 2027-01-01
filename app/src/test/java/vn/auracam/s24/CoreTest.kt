@@ -116,4 +116,26 @@ class CoreTest {
         for (bad in listOf("../x.jpg", "/etc/passwd", "a/b.jpg", "..", "")) assertThrows(bad, IllegalArgumentException::class.java) { ScenePack.fromJson(JSONObject().put("background", bad), "x") }
         assertThrows(IllegalArgumentException::class.java) { ScenePack.fromJson(JSONObject().put("background", "a.jpg").put("lut", "../y.cube"), "x") }
     }
+
+    private fun blank(w: Int, h: Int, on: (Int, Int) -> Float) = vn.auracam.s24.vision.BodyParts(w, h, FloatArray(w * h), FloatArray(w * h), FloatArray(w * h), FloatArray(w * h) { on(it % w, it / w) }, FloatArray(w * h))
+
+    @Test fun cleanFillsDoubtfulHolesAndDropsCrumbs() {
+        val p = blank(100, 100) { x, y -> if (x in 45..52 && y in 45..52) 0.35f else if (x in 20..80 && y in 20..80) 0.95f else if (x in 92..94 && y in 5..7) 0.9f else 0.02f }
+        val a = vn.auracam.s24.vision.SubjectMask.clean(p); assertEquals(1f, a[48 * 100 + 48], 0f); assertEquals(0f, a[6 * 100 + 93], 0f); assertEquals(1f, a[30 * 100 + 30], 0.01f)
+    }
+
+    @Test fun fuseFallsBackToThePersonWhenTheFineModelIsLost() {
+        val p = blank(96, 96) { x, y -> if (x in 20..70 && y > 30) 0.95f else 0f }; val full = floatArrayOf(0f, 0f, 1f, 1f); val keep = vn.auracam.s24.vision.Keep.HELD
+        val none = vn.auracam.s24.vision.SubjectMask.fuse(p, vn.auracam.s24.vision.Cutout(96, 96, FloatArray(96 * 96) { 0.03f }, full), keep); assertTrue(none[60 * 96 + 40] > 0.95f)
+        // Mô hình mịn bỏ sót nửa dưới: vẫn giữ nhờ mô hình biết đó là người; vật đứng rời thì bỏ.
+        val half = vn.auracam.s24.vision.Cutout(96, 96, FloatArray(96 * 96) { val x = it % 96; val y = it / 96; if (x in 20..70 && y in 31..75 || x in 80..92 && y in 5..20) 1f else 0f }, full)
+        val a = vn.auracam.s24.vision.SubjectMask.fuse(p, half, keep); assertTrue(a[90 * 96 + 40] > 0.95f); assertTrue(a[12 * 96 + 86] < 0.05f)
+    }
+
+    @Test fun paintAddsAndErases() {
+        val a = vn.auracam.s24.vision.SubjectMask.paint(FloatArray(2500), 50, 50, listOf(vn.auracam.s24.vision.Stroke(floatArrayOf(0.2f, 0.5f, 0.8f, 0.5f), 0.1f, true), vn.auracam.s24.vision.Stroke(floatArrayOf(0.5f, 0.5f), 0.1f, false)))
+        assertEquals(1f, a[25 * 50 + 13], 0.01f); assertEquals(0f, a[25 * 50 + 25], 0.01f); assertEquals(0f, a[5 * 50 + 25], 0f)
+    }
+
+    @Test fun lookSurvivesJson() { for ((_, l) in vn.auracam.s24.pipeline.Look.STYLES) { val b = vn.auracam.s24.pipeline.Look.fromJson(l.copy(fx = mapOf(vn.auracam.s24.scene.Fx.SNOW to 0.5f)).toJson()); assertEquals(l.bright, b.bright, 1e-4f); assertEquals(l.contrast, b.contrast, 1e-4f); assertEquals(l.lut, b.lut); assertEquals(0.5f, b.fx.getValue(vn.auracam.s24.scene.Fx.SNOW), 1e-4f); assertTrue(l.lut in vn.auracam.s24.scene.Lut.BUILTIN) } }
 }

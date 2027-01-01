@@ -107,7 +107,7 @@ def moonlit_lake(name):
     # Trời và núi vẽ trước, đặt thành tấm phát sáng ở xa để mặt hồ phản chiếu đúng.
     x, y = uv(); sky = sky_gradient([(0, (0.010, 0.022, 0.065)), (0.30, (0.022, 0.05, 0.13)), (0.5, (0.075, 0.125, 0.22)), (1, (0.075, 0.125, 0.22))]) + 0.30 * stars(1300)
     cl = np.clip(noise2(21, 5, 7) * np.exp(-((y - 0.27) / 0.12) ** 2) + 0.05, 0, 1); d = np.hypot((x - MX) * 0.75, y - MY)
-    sky = moon(sky, MX, MY, 0.043, (0.86, 0.93, 1.0), 1.9); sky = sky * (1 - 0.5 * cl[..., None]) + cl[..., None] * np.array([0.30, 0.38, 0.52]) * (0.18 + 0.9 * np.exp(-d * 5))[..., None]
+    sky = moon(sky, MX, MY, 0.050, (0.90, 0.95, 1.0), 0.60, 1.9); sky = sky * (1 - 0.5 * cl[..., None]) + cl[..., None] * np.array([0.30, 0.38, 0.52]) * (0.18 + 0.9 * np.exp(-d * 5))[..., None]
     for m, c in backdrop_mountains([(0.46, 0.15, 3, (0.040, 0.062, 0.11)), (0.485, 0.09, 8, (0.020, 0.034, 0.064)), (0.498, 0.035, 14, (0.007, 0.013, 0.026))], (0.07, 0.115, 0.19)): sky = sky * (1 - m[..., None]) + c * m[..., None]
     im_ = bpy.data.images.new('sky', W, H, float_buffer=True); im_.colorspace_settings.name = 'Non-Color'
     im_.pixels.foreach_set(np.dstack([sky, np.ones((H, W))])[::-1].astype(np.float32).ravel()); im_.pack(); D = 400; hh = D * k; hw = hh * W / H
@@ -125,7 +125,7 @@ def moonlit_lake(name):
     wet = lambda x_, y_, r: abs(x_) > 0.5 + 0.5 * r.uniform() and zf(x_, y_) > 0.02
     scatter(g, 2600, zf, y=(1.2, 7), keep=wet); scatter(rd, 420, zf, y=(3, 9), s=(0.6, 1.1), keep=lambda x_, y_, r: abs(x_) > 1.35 + 0.6 * r.uniform() and zf(x_, y_) > -0.25, seed=6)
     # Một cành cây khô và hàng cây tối ở mép phải làm khung hình.
-    T = tree(surface('bark', (0.03, 0.025, 0.022), (0.10, 0.085, 0.075), 6, 0.9, stretch=(1, 1, 0.2)), foliage('wl', (0.03, 0.05, 0.03), (0.07, 0.10, 0.05)), 21, 8, 0.24, 0.25, leafn=42000, leafsize=0.055, bend=0.10, upward=0.1); plant(T, (3.3, 6.6, 0.1), 1.0, 1.0)
+    T = tree(surface('bark', (0.03, 0.025, 0.022), (0.10, 0.085, 0.075), 6, 0.9, stretch=(1, 1, 0.2)), foliage('wl', (0.03, 0.05, 0.03), (0.07, 0.10, 0.05)), 21, 8, 0.24, 0.25, leafn=150000, leafsize=0.030, spread=0.30, bend=0.10, upward=0.1); plant(T, (3.3, 6.6, 0.1), 1.0, 1.0)
     light('SUN', (-9.6 * 0.75, 26, 11), (0.62, 0.78, 1.0), 1.6, toward=(0, 0, 0), angle=0.02)
     im, a, z = render(name); out = over(im, a, sky); mist = np.clip(0.55 * np.exp(-((y - 0.508) / 0.022) ** 2) * (0.75 + 0.35 * noise2(9, 6)), 0, 0.8)[..., None] * np.clip((z - 20) / 60, 0, 1)[..., None]
     out = out * (1 - mist) + np.array([0.11, 0.17, 0.27]) * mist; finish(name, out, 2.1, 0.16, 0.35)
@@ -211,4 +211,113 @@ def blossom_sunset(name):
     for m, c in backdrop_mountains([(0.475, 0.05, 5, (0.52, 0.36, 0.44)), (0.495, 0.03, 9, (0.36, 0.25, 0.31))], (0.95, 0.60, 0.46)): sky = sky * (1 - m[..., None]) + c * m[..., None]
     out = fog(im, a, z, sky, np.array([1.0, 0.60, 0.42]) * (0.42 + 0.9 * np.exp(-d * 3.5))[..., None], 0.011); out += rays(np.maximum(sky - 1, 0) * (1 - a[..., None]), (SX, SY), 0.35); finish(name, out, 0.80, 0.14)
 
-SCENES = {f.__name__: f for f in (fairy_glade, moonlit_lake, biolume_forest, starry_ruin, misty_forest, blossom_sunset)}
+def sky_plane(sky, z=1.5, D=400):
+    """Đặt ảnh trời làm tấm phát sáng ở xa để mặt nước phản chiếu đúng."""
+    hh = D * math.tan(VFOV / 2); hw = hh * W / H
+    im_ = bpy.data.images.new('sky', W, H, float_buffer=True); im_.colorspace_settings.name = 'Non-Color'
+    im_.pixels.foreach_set(np.dstack([sky, np.ones((H, W))])[::-1].astype(np.float32).ravel()); im_.pack()
+    def b(nt):
+        t = nt.nodes.new('ShaderNodeTexImage'); t.image = im_; t.extension = 'EXTEND'; return N(nt, 'Emission', Color=t.outputs[0], Strength=1.0).outputs[0]
+    p = mesh('sky', [(-hw, D, z - hh), (hw, D, z - hh), (hw, D, z + hh), (-hw, D, z + hh)], [[0, 1, 2, 3]], mat('sky', b), False); l = p.data.uv_layers.new(); l.data.foreach_set('uv', [0, 0, 1, 0, 1, 1, 0, 1])
+
+def grid(name, x0, x1, y0, y1, n, zf, m):
+    X, Y = np.meshgrid(np.linspace(x0, x1, n), np.linspace(y0, y1, n)); i = np.arange(n * n).reshape(n, n)
+    return mesh(name, np.stack([X, Y, zf(X, Y)], -1).reshape(-1, 3), np.stack([i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]], -1).reshape(-1, 4), m)
+
+def moonclouds(sky, mx, my, seed, yc, h, lit, amount=1.0):
+    """Mây mỏng bắt sáng quanh trăng."""
+    x, y = uv(); d = np.hypot((x - mx) * 0.75, y - my); n = 0.5 * noise2(seed, 4, 8) + 0.35 * fbm(x * 0.5, y * 2.6, seed + 3, 7, 6.0)
+    c = np.clip(n * np.exp(-((y - yc) / h) ** 2) * amount, 0, 0.9)[..., None]
+    return sky * (1 - 0.75 * c) + c * np.array(lit) * (0.25 + 1.3 * np.exp(-d * 4.5))[..., None]
+
+def moon_sea(name):
+    """Trăng rằm vàng thật lớn mọc trên biển, bãi cát ướt ở trước."""
+    reset(17); camera(0.0, 1.5); MX, MY = 0.60, 0.285; world((0.07, 0.09, 0.19), 0.7); x, y = uv()
+    sky = sky_gradient([(0, (0.020, 0.035, 0.115)), (0.25, (0.050, 0.075, 0.20)), (0.42, (0.155, 0.135, 0.25)), (0.5, (0.33, 0.215, 0.24)), (1, (0.33, 0.215, 0.24))]) + 0.35 * stars(1500, 9)
+    sky = moon(sky, MX, MY, 0.120, (1.0, 0.82, 0.54), 0.72, 1.5); sky = moonclouds(sky, MX, MY, 41, 0.40, 0.055, (0.85, 0.60, 0.50), 1.3)
+    sky_plane(sky); mesh('sea', [(-500, 2, 0), (500, 2, 0), (500, 399, 0), (-500, 399, 0)], [[0, 1, 2, 3]], water('sea', (0.006, 0.015, 0.035), 0.20, 0.8), False)
+    zf = lambda a, b: 0.34 - 0.075 * np.asarray(b) + 0.03 * fbm(np.asarray(a, float), np.asarray(b, float), 6, 4, 0.5)
+    grid('sand', -10, 10, 0.3, 12, 320, zf, surface('sand', (0.16, 0.13, 0.11), (0.30, 0.25, 0.21), 9, 0.25, 0.38, spec=0.5))
+    st = surface('stone', (0.05, 0.05, 0.055), (0.19, 0.18, 0.18), 3, 0.8, 0.4, spec=0.6); R = [rock(st, s, 0.65) for s in (1, 2, 3)]; rs = np.random.RandomState(15)
+    for a, b, q in ((-2.3, 6.2, 0.75), (-3.1, 7.6, 1.15), (-1.7, 7.0, 0.35), (2.5, 6.6, 0.5), (3.4, 8.2, 0.9), (2.0, 7.4, 0.22)): obj(R[rs.randint(3)], (a, b, max(float(zf(a, b)), -0.1)), (0, 0, rs.uniform(0, 6)), q)
+    for _ in range(90): b = rs.uniform(1.8, 5); a = rs.normal(0, 2.2); obj(R[rs.randint(3)], (a, b, float(zf(a, b))), (0, 0, rs.uniform(0, 6)), rs.uniform(0.012, 0.045))
+    light('SUN', (4, 26, 11), (1.0, 0.80, 0.58), 2.2, toward=(0, 0, 0), angle=0.03, spec=0.0); light('AREA', (0, -4, 8), (0.45, 0.55, 1.0), 260, 8, toward=(0, 6, 0))
+    im, a, z = render(name); finish(name, over(im, a, sky), 1.75, 0.12, 0.25)
+
+def moon_blossom(name):
+    """Vườn đào đêm rằm: trăng lớn giữa hai tán hoa, đèn lồng ấm dọc lối đi."""
+    reset(15); camera(1.0); MX, MY = 0.42, 0.235; world((0.16, 0.20, 0.42), 0.75)
+    zf = lambda x, y: gz(x, y, 0.20, 5, 1.3)
+    ground(surface('soil', (0.05, 0.05, 0.03), (0.12, 0.13, 0.06), 2, 0.5, moss=(0.06, 0.11, 0.04)), 0.20, 5, size=110, path=1.3)
+    bark = surface('bark', (0.045, 0.030, 0.030), (0.15, 0.10, 0.09), 7, 1.0, stretch=(1, 1, 0.4)); pk = foliage('petal', (0.85, 0.36, 0.50), (0.98, 0.74, 0.82), 0.5)
+    T = [tree(bark, pk, s, 5.6, 0.20, 0.28, leafn=170000, leafsize=0.034, spread=0.20, bend=0.10, upward=0.45) for s in (31, 32, 33)]
+    forest(T, zf, 30, 30, (10, 60), lambda y: 2.8 + y * 0.10, 4, (0.8, 1.2), near=[(-2.9, 6.6, 0, 1.15), (3.2, 7.8, 1, 1.2), (-4.4, 11, 2, 1.1), (4.6, 12.5, 0, 1.1)])
+    gm = foliage('grass', (0.07, 0.13, 0.05), (0.17, 0.24, 0.10)); scatter([blades(gm, s, 110, 0.26) for s in range(4)], 9500, zf, y=(1.2, 32), s=(0.6, 1.5), keep=lambda x, y, r: abs(x) > 0.40 + 0.45 * r.uniform())
+    rs = np.random.RandomState(6); cen = np.column_stack([rs.normal(0, 0.11, 16), rs.normal(0, 0.11, 16), rs.uniform(0.18, 0.34, 16)])
+    fl = [mesh('fl', *leaves(cen, 0.012, 130, 0.035, rs, -0.4), foliage('p%d' % i, *c), link=False) for i, c in enumerate([((0.95, 0.60, 0.75), (1, 0.85, 0.92)), ((0.85, 0.88, 0.98), (0.95, 0.95, 1.0))])]
+    scatter(fl, 2200, zf, y=(1.8, 26), keep=clear(0.9), seed=21)
+    fp = np.column_stack([rs.normal(0, 3.0, 9000), 1.2 + 17 * rs.uniform(size=9000) ** 1.3]); v, f = leaves(np.array([[0, 0, 0.0]]), 0.0, 9000, 0.028, rs); mesh('fallen', v + np.repeat(np.column_stack([fp, zf(fp[:, 0], fp[:, 1]) + 0.02]), 4, 0), f, pk, False)
+    lamp = glow('lamp', (1.0, 0.50, 0.16), 9); iron = surface('iron', (0.03, 0.02, 0.02), (0.07, 0.05, 0.04), 9, 0.3, 0.5)
+    th = np.linspace(0, math.pi, 9); prof = [(max(0.012, 0.10 * math.sin(t) ** 0.7), -0.12 * math.cos(t)) for t in th]
+    for x, y in ((-1.35, 4.6), (1.45, 5.6), (-1.5, 7.6), (1.6, 9.4), (-1.75, 11.8), (1.85, 14.5), (-2.0, 18), (2.2, 22)):
+        z0 = float(zf(x, y)); mesh('pole', *tube([(x, y, z0 + t) for t in np.linspace(0, 1.15, 6)], [0.018] * 6, 8), iron); mesh('lamp', *tube([(x, y - 0.01, z0 + 1.28 + q) for _, q in prof], [p for p, _ in prof], 16), lamp)
+        light('POINT', (x, y - 0.25, z0 + 1.25), (1.0, 0.52, 0.20), 34, 0.10)
+    light('SUN', (-3.6, 30, 15), (0.66, 0.80, 1.0), 4.2, toward=(0, 3, 0), angle=0.03); light('AREA', (0, -3, 9), (0.55, 0.65, 1.0), 420, 8, toward=(0, 8, 0))
+    im, a, z = render(name); x, y = uv(); d = np.hypot((x - MX) * 0.75, y - MY)
+    sky = sky_gradient([(0, (0.022, 0.035, 0.125)), (0.30, (0.055, 0.080, 0.23)), (0.48, (0.15, 0.17, 0.34)), (1, (0.15, 0.17, 0.34))]) + 0.35 * stars(1700, 12)
+    sky = moon(sky, MX, MY, 0.105, (0.92, 0.95, 1.0), 0.66, 1.5); sky = moonclouds(sky, MX, MY, 52, 0.36, 0.06, (0.55, 0.62, 0.85), 1.2)
+    for m, c in backdrop_mountains([(0.475, 0.06, 5, (0.075, 0.095, 0.20)), (0.495, 0.035, 9, (0.045, 0.060, 0.135))], (0.15, 0.17, 0.33)): sky = sky * (1 - m[..., None]) + c * m[..., None]
+    out = fog(im, a, z, sky, np.array([0.13, 0.15, 0.30]) * (0.6 + 1.0 * np.exp(-d * 3.5))[..., None], 0.011); finish(name, out, 1.75, 0.16, 0.25)
+
+def moon_lantern(name):
+    """Đêm hoa đăng: đèn trời và đèn thả nước quanh vầng trăng trên hồ."""
+    reset(23); camera(0.0, 1.55); MX, MY = 0.70, 0.165; world((0.05, 0.065, 0.15), 0.7); x, y = uv()
+    sky = sky_gradient([(0, (0.016, 0.024, 0.085)), (0.30, (0.036, 0.050, 0.15)), (0.5, (0.12, 0.10, 0.18)), (1, (0.12, 0.10, 0.18))]) + 0.35 * stars(1600, 31)
+    sky = moon(sky, MX, MY, 0.070, (1.0, 0.90, 0.72), 0.70, 1.5); sky = moonclouds(sky, MX, MY, 61, 0.27, 0.07, (0.50, 0.45, 0.60), 1.1)
+    for m, c in backdrop_mountains([(0.46, 0.13, 13, (0.060, 0.062, 0.125)), (0.488, 0.07, 8, (0.030, 0.034, 0.072)), (0.498, 0.03, 14, (0.010, 0.012, 0.028))], (0.125, 0.105, 0.17)): sky = sky * (1 - m[..., None]) + c * m[..., None]
+    sky_plane(sky, 1.55); mesh('water', [(-500, 2, 0), (500, 2, 0), (500, 399, 0), (-500, 399, 0)], [[0, 1, 2, 3]], water('water', (0.005, 0.009, 0.022), 0.09, 1.1), False)
+    zf = lambda a, b: gz(a, b, 0.08, 4) + 0.30 - 0.100 * np.asarray(b) + 0.050 * np.abs(a)
+    grid('bank', -9, 9, 0.3, 11, 260, zf, surface('bank', (0.05, 0.045, 0.04), (0.14, 0.12, 0.10), 4, 0.8, 0.5, moss=(0.05, 0.08, 0.04), spec=0.5))
+    gm = foliage('reed', (0.06, 0.10, 0.05), (0.16, 0.20, 0.09)); wet = lambda a, b, r: abs(a) > 0.5 + 0.5 * r.uniform() and zf(a, b) > 0.02
+    scatter([blades(gm, s, 90, 0.26) for s in range(3)], 2600, zf, y=(1.2, 7), keep=wet); scatter([blades(gm, s, 34, 1.1, 0.010, 0.22, 0.35) for s in range(3)], 300, zf, y=(3, 9), s=(0.6, 1.0), keep=lambda a, b, r: abs(a) > 1.5 + 0.6 * r.uniform() and zf(a, b) > -0.25, seed=6)
+    def paper(nm, c1, c2, p):  # giấy đèn: sáng ở đáy, dịu dần lên trên
+        def b(nt):
+            tc = nt.nodes.new('ShaderNodeTexCoord'); sep = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(tc.outputs['Generated'], sep.inputs[0])
+            return N(nt, 'Emission', Color=ramp(nt, sep.outputs[2], [(0.0, c1), (1.0, c2)]), Strength=p).outputs[0]
+        return mat(nm, b)
+    sk = paper('skyl', (1.0, 0.62, 0.22), (0.95, 0.24, 0.05), 3.0); wt = paper('watl', (1.0, 0.70, 0.34), (1.0, 0.36, 0.12), 3.2); pinkp = foliage('lotus', (0.95, 0.40, 0.52), (1.0, 0.70, 0.76), 0.6)
+    u = np.linspace(0, 1, 9); body = mesh('sl', *tube([(0, 0, 0.62 * t) for t in u], [0.17 + 0.09 * math.sin(min(1, t * 1.25) * math.pi / 2) - 0.14 * max(0, t - 0.82) / 0.18 for t in u], 18), sk, link=False)
+    cup = mesh('wl', *tube([(0, 0, 0.02 + 0.15 * t) for t in u[:5]], [0.075] * 5, 12), wt, link=False)
+    V, F = [], []
+    for ring, (rad, h, n) in enumerate(((0.19, 0.07, 9), (0.14, 0.12, 8))):
+        for k in range(n):
+            an = (k + ring * 0.5) / n * 6.283; o_ = np.array([math.cos(an), math.sin(an), 0]); t_ = np.array([-o_[1], o_[0], 0]); o = len(V); V += [o_ * 0.05, o_ * rad * 0.7 + t_ * 0.05 + [0, 0, h * 0.4], o_ * rad + [0, 0, h], o_ * rad * 0.7 - t_ * 0.05 + [0, 0, h * 0.4]]; F.append([o, o + 1, o + 2, o + 3])
+    lotus = mesh('lotus', V, F, pinkp, smooth=False, link=False); rs = np.random.RandomState(8)
+    for a, b, h, s in ((-1.9, 7.5, 3.3, 1.0), (1.55, 9.5, 2.75, 0.95), (-3.0, 12, 4.9, 1.1), (-0.9, 15, 5.6, 1.0), (3.1, 13, 3.1, 1.0)): obj(body, (a, b, h), (rs.normal(0, 0.07), rs.normal(0, 0.07), 0), s); light('POINT', (a, b - 0.5, h - 0.1), (1.0, 0.55, 0.22), 40, 0.2)
+    for _ in range(70): b = 20 + 90 * rs.uniform() ** 1.3; obj(body, (rs.normal(-0.08, 0.34) * b * 0.62, b, 1.2 + b * rs.uniform(0.02, 0.44)), (rs.normal(0, 0.08), rs.normal(0, 0.08), 0), rs.uniform(0.9, 1.3))
+    for _ in range(60):
+        b = 4.6 + 34 * rs.uniform() ** 1.7; a = rs.normal(0, 0.36) * b
+        if b < 9 and abs(a) < 0.8: a = math.copysign(0.8 + abs(a), a)
+        if abs(a) < b * 0.55 and zf(a, b) < -0.02 or b > 11: obj(cup, (a, b, 0)); obj(lotus, (a, b, 0.005), (0, 0, rs.uniform(0, 6)), 1.0); light('POINT', (a, b, 0.32), (1.0, 0.55, 0.25), 3.0, 0.05)
+    light('SUN', (6, 26, 12), (0.80, 0.85, 1.0), 1.7, toward=(0, 0, 0), angle=0.02, spec=0.0); light('AREA', (0, -3, 6), (1.0, 0.65, 0.40), 60, 5, toward=(0, 4, 0))
+    im, a, z = render(name); finish(name, over(im, a, sky), 1.8, 0.24, 0.25)
+
+def moon_forest(name):
+    """Rừng trăng xanh: trăng lọt giữa hàng cây, tia trăng xuyên sương, hoa trắng hai bên lối."""
+    reset(3); camera(2.0); MX, MY = 0.53, 0.20; world((0.13, 0.24, 0.40), 0.8)
+    zf = lambda x, y: gz(x, y, 0.16, 4, 1.3)
+    ground(surface('soil', (0.04, 0.04, 0.03), (0.10, 0.12, 0.06), 2.2, 0.6, moss=(0.05, 0.12, 0.06)), 0.16, 4, path=1.3)
+    bark = surface('bark', (0.05, 0.045, 0.045), (0.18, 0.16, 0.15), 5, 1.0, moss=(0.04, 0.11, 0.06), stretch=(1, 1, 0.22)); lf = foliage('leaf', (0.05, 0.17, 0.09), (0.14, 0.30, 0.17), 0.55)
+    T = [tree(bark, lf, s, 11, 0.36, 0.34, leafn=120000, leafsize=0.062, spread=0.40) for s in (1, 2, 3)]
+    forest(T, zf, 40, 24, (13, 46), lambda y: 2.8 + y * 0.11, 8, near=[(-3.2, 7.2, 0, 1.25), (3.7, 8.4, 1, 1.15), (-5.2, 11, 2, 1.2), (5.0, 12, 0, 1.2)])
+    scatter([blades(foliage('grass', (0.05, 0.16, 0.08), (0.13, 0.28, 0.15)), s, 110, 0.25) for s in range(4)], 9000, zf, y=(1.2, 24), s=(0.6, 1.4), keep=lambda x, y, r: abs(x) > 0.40 + 0.5 * r.uniform())
+    scatter([fern(foliage('fern', (0.04, 0.17, 0.09), (0.11, 0.28, 0.16)), s) for s in (1, 2, 3)], 420, zf, y=(2.4, 22), s=(0.5, 1.05), keep=clear(1.25), seed=12)
+    rs = np.random.RandomState(6); cen = np.column_stack([rs.normal(0, 0.12, 16), rs.normal(0, 0.12, 16), rs.uniform(0.20, 0.38, 16)]); wh = mat('white', lambda nt: N(nt, 'BsdfPrincipled', Base_Color=(0.85, 0.92, 1.0), Roughness=0.6, Emission_Color=(0.55, 0.78, 1.0), Emission_Strength=0.16).outputs[0])
+    scatter([mesh('fl', *leaves(cen, 0.012, 120, 0.036, rs, -0.4), wh, link=False)], 1500, zf, y=(1.8, 20), keep=clear(0.85), seed=21)
+    light('SUN', (1.2, 30, 16), (0.60, 0.82, 1.0), 5.5, toward=(0, 3, 0), angle=0.04); light('AREA', (0, -2, 9), (0.45, 0.65, 1.0), 380, 8, toward=(0, 8, 0))
+    im, a, z = render(name); x, y = uv(); d = np.hypot((x - MX) * 0.75, y - MY)
+    sky = sky_gradient([(0, (0.030, 0.065, 0.16)), (0.35, (0.075, 0.15, 0.29)), (0.55, (0.15, 0.27, 0.42)), (1, (0.15, 0.27, 0.42))]) + 0.25 * stars(900, 3); sky = moon(sky, MX, MY, 0.085, (0.90, 0.97, 1.0), 0.85, 2.0)
+    fc = np.array([0.085, 0.17, 0.28]) * (0.55 + 1.7 * np.exp(-d * 3.6))[..., None]; low = 0.30 * np.exp(-((y - 0.58) / 0.08) ** 2) * (0.7 + 0.4 * noise2(6, 5)) * np.clip(z / 14, 0, 1)
+    out = fog(im, a, z, sky, fc, 0.013, np.clip(low, 0, 0.7)); out += rays(sky * (1 - a[..., None]) * np.exp(-d * 5)[..., None], (MX, MY), 1.0); finish(name, out, 1.30, 0.14, 0.30, contrast=1.06)
+
+SCENES = {f.__name__: f for f in (fairy_glade, moonlit_lake, biolume_forest, starry_ruin, misty_forest, blossom_sunset, moon_sea, moon_blossom, moon_lantern, moon_forest)}

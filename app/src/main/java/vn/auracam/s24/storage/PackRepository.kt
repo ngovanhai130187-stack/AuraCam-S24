@@ -111,7 +111,7 @@ class PackRepository(private val context: Context) {
     private fun name(u: Uri): String = runCatching { context.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull()?.substringBeforeLast('.')?.take(24) ?: "Cảnh của tôi"
 
     companion object {
-        val BUILTIN = listOf("fairy_glade", "moonlit_lake", "biolume_forest", "starry_ruin", "misty_forest", "blossom_sunset")
+        val BUILTIN = listOf("moonlit_lake", "moon_sea", "moon_blossom", "moon_lantern", "moon_forest", "starry_ruin", "fairy_glade", "blossom_sunset", "biolume_forest", "misty_forest")
         private const val JSON = "pack.json"
         private const val MAX_BYTES = 300L shl 20
 

@@ -30,7 +30,8 @@ data class SceneLight(
 )
 
 enum class Fx(val key: String, val label: String) {
-    DUST("dust", "Bụi sáng"), BOKEH("bokeh", "Bokeh"), BEAM("beam", "Vệt sáng"), MIST("mist", "Sương"), PETAL("petal", "Cánh hoa")
+    DUST("dust", "Bụi sáng"), BOKEH("bokeh", "Bokeh"), BEAM("beam", "Vệt sáng"), MIST("mist", "Sương"), PETAL("petal", "Cánh hoa"),
+    SNOW("snow", "Tuyết"), SPARK("spark", "Lấp lánh"), RAIN("rain", "Mưa")
 }
 
 /** Một gói cảnh: phông nền, ánh sáng, hiệu ứng và màu gợi ý. */

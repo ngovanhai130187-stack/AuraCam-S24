@@ -1,6 +1,6 @@
 # AuraCam S24
 
-Ứng dụng chụp chân dung nghệ thuật cho Samsung Galaxy S24 Ultra. Nó tìm người trong khung hình, tách tới từng sợi tóc, làm đẹp nhẹ, rồi đặt người vào rừng cổ tích, hồ trăng, rừng phát sáng... và chiếu sáng lại người theo đúng nguồn sáng của cảnh. Mọi xử lý chạy trên máy.
+Ứng dụng chụp chân dung nghệ thuật cho Samsung Galaxy S24 Ultra. Nó tìm người trong khung hình, tách tới từng sợi tóc, làm đẹp nhẹ, rồi đặt người vào rừng cổ tích, biển trăng, đêm hoa đăng, rừng phát sáng... và chiếu sáng lại người theo đúng nguồn sáng của cảnh. Mọi xử lý chạy trên máy.
 
 ### [⬇ Tải bản mới nhất (APK)](../../releases/latest/download/AuraCamS24.apk)
 
@@ -8,11 +8,14 @@ Cần Android 12 trở lên, chip arm64. Máy Samsung có thể phải tắt **A
 
 ## Dùng thế nào
 
-- **Cảnh:** 6 cảnh có sẵn, hoặc thêm ảnh, video, gói `.zip` của bạn. Ứng dụng tự đo hướng sáng, nhiệt độ màu và độ sáng của ảnh nền.
-- **Hiệu ứng, Màu:** xếp chồng bụi sáng, bokeh, vệt sáng, sương, cánh hoa, rồi phủ bảng màu (LUT).
-- **Chỉnh:** Hòa trộn, Viền sáng, Làm đẹp, Mịn da, Sáng mắt, Đều màu da, Thon hàm, Khối mặt, Xóa phông, Hạt phim.
+- **Cảnh:** 10 cảnh (5 cảnh trăng) có sẵn, hoặc thêm ảnh, video, gói `.zip` của bạn. Ứng dụng tự đo hướng sáng, nhiệt độ màu và độ sáng của ảnh nền.
+- **Mẫu:** 8 kiểu chỉnh một chạm (Trong trẻo, Sắc nét, Đêm trăng, Điện ảnh...), và lưu được mẫu của riêng bạn.
+- **Hiệu ứng, Màu:** bụi sáng, bokeh, vệt sáng, sương, cánh hoa, tuyết, lấp lánh, mưa; 16 bảng màu có ảnh xem trước.
+- **Làm đẹp, Ánh sáng, Ghép nền:** 20 thanh chỉnh: da, mắt, hàm, độ sáng, tương phản, vùng tối, vùng sáng, ấm lạnh, độ rực, nét, trong, khử nhiễu, tối góc, hạt phim, hòa trộn, viền sáng, xóa phông.
+- **Công cụ nhanh:** hẹn giờ, khung 3:4, 9:16, 4:5, 1:1, lưới, thước cân bằng, tự làm sáng, chụp liền, và chọn giữ lại chỉ người, cả đồ đi kèm hay vật bất kỳ.
+- **Sửa sau khi chụp:** mở tấm vừa chụp để đổi cảnh, hoặc **Sửa viền**: tô xanh phần cần giữ, tô đỏ phần cần bỏ. Ảnh ghép cũ được thay bằng ảnh mới.
 - **Trước/Sau:** nút ở góc phải dưới khung ngắm, kéo vạch để so sánh.
-- **Lấy nét:** chạm để lấy nét và đo sáng, giữ để khóa nét, phơi sáng và cân bằng trắng. Phím âm lượng là nút chụp.
+- **Lấy nét:** chạm để lấy nét và đo sáng, giữ để khóa nét, phơi sáng và cân bằng trắng. Phím âm lượng là nút chụp (đổi được thành zoom trong Cài đặt).
 - **Lưu:** `DCIM/AuraCam` có ảnh đã ghép, ảnh gốc (tắt được) và tệp DNG nếu chọn kiểu RAW.
 
 ## Cập nhật
@@ -29,6 +32,7 @@ Khóa ký `app/signing.p12` nằm công khai trong repo để máy nào build c�
 |---|---|
 | `app/.../camera/CameraEngine.kt` | CameraX: ống kính, zoom, khóa AE/AF/AWB, HDR, chụp đêm, RAW |
 | `app/.../ml/SegmentationProcessor.kt` | MediaPipe Selfie Multiclass (GPU) và Face Landmarker |
+| `app/.../ml/MatteNet.kt` | IS-Net 1024×1024 chạy bằng ONNX Runtime, chỉ dùng cho ảnh chụp |
 | `app/.../vision/` | Mặt nạ, soi riêng vùng đầu, pháp tuyến khuôn mặt từ lưới 3D |
 | `app/.../scene/` | Gói cảnh, đo sáng ảnh nền, bảng màu |
 | `app/.../pipeline/CompositePipeline.kt` | Chuỗi shader dùng chung cho xem trước và ảnh chụp |
@@ -37,16 +41,17 @@ Khóa ký `app/signing.p12` nằm công khai trong repo để máy nào build c�
 | `app/.../render/` | Luồng xem trước và luồng xử lý ảnh độ phân giải cao, mỗi luồng một EGL context |
 | `app/.../ui/` | Giao diện Compose |
 | `host/` | Chạy đúng phần lõi trên máy tính Linux bằng Mesa để xem ảnh ghép không cần điện thoại |
-| `tools/` | Mã Blender dựng 6 phông nền; chạy mô hình cho `host` |
+| `tools/` | Mã Blender dựng 10 phông nền; chạy mô hình cho `host` |
 
 ## Cách ghép
 
-1. **Tách người.** Mô hình cho xác suất tóc, da, mặt, áo ở khổ 256×256. Ảnh chụp được soi thêm lần nữa riêng vùng người và vùng đầu. Bộ lọc dẫn hướng (guided filter) kéo mép mặt nạ bám theo ảnh gốc ở độ phân giải đầy đủ.
+0. **Tráng ảnh.** Đo trung vị độ sáng, nâng vùng tối theo từng vùng lớn, khử nhiễu. Đèn và màn hình đã sáng thì giữ nguyên.
+1. **Tách người.** Mô hình nhẹ cho xác suất tóc, da, mặt, áo ở khổ 256×256. Ảnh chụp được soi thêm lần nữa riêng vùng người và vùng đầu. Bộ lọc dẫn hướng (guided filter) kéo mép mặt nạ bám theo ảnh gốc ở độ phân giải đầy đủ. Ảnh chụp lấy thêm viền từ IS-Net; chỗ hai mô hình không khớp thì tin mô hình biết đó là người.
 2. **Lấy lại màu viền.** Tính màu người và màu nền cũ quanh mép rồi trừ phần nền cũ ra khỏi điểm ảnh bán trong suốt, nên tóc không bị viền trắng.
 3. **Làm đẹp.** Tách tần số: chỉ bớt dải giữa (đốm, quầng), giữ dải mịn là lỗ chân lông.
 4. **Khớp ánh sáng.** Phơi sáng, nhiệt độ màu, tương phản và độ bão hòa của người đi theo số đo của cảnh.
 5. **Chiếu sáng lại.** Khuôn mặt dùng pháp tuyến từ lưới 478 điểm, thân người dùng pháp tuyến phồng lên từ hình bóng. Viền sáng chỉ xuất hiện ở mép quay về nguồn sáng, và ánh nền quấn nhẹ quanh mép.
-6. **Đồng nhất.** Nền được thêm nhiễu theo ISO của tấm ảnh, rồi cả khung chung một lớp hạt, LUT và sương.
+6. **Đồng nhất.** Nền được thêm nhiễu theo ISO của tấm ảnh, rồi cả khung chung LUT, sương, độ nét và một lớp hạt.
 
 ## Gói cảnh
 
@@ -56,8 +61,8 @@ Tệp `.zip` có `pack.json`, ảnh hoặc video nền, và LUT `.cube` nếu mu
 {
   "format": 1, "id": "ho_trang", "name": "Hồ trăng",
   "background": "bg.jpg", "video": false,
-  "lut": "moon_silver", "lutAmount": 0.55, "blur": 0.22,
-  "fx": { "dust": 0.2, "bokeh": 0, "beam": 0, "mist": 0.35, "petal": 0 },
+  "lut": "moon_blue", "lutAmount": 0.4, "blur": 0.10,
+  "fx": { "dust": 0.2, "bokeh": 0, "beam": 0, "mist": 0.35, "petal": 0, "snow": 0, "spark": 0, "rain": 0 },
   "light": {
     "x": -0.5, "y": 0.66, "z": -0.3, "u": 0.27, "v": 0.17,
     "color": [0.78, 1.0, 1.42], "ambient": [0.34, 0.5, 0.86], "shadow": [0.001, 0.004, 0.014],
@@ -99,4 +104,4 @@ python tools/segment.py anh.jpg /tmp/nguoi
 
 ## Nguồn gốc
 
-Mô hình Selfie Multiclass và Face Landmarker của [MediaPipe](https://ai.google.dev/edge/mediapipe) (Apache 2.0). Sáu phông nền do `tools/render_scenes.py` dựng, không dùng ảnh của người khác.
+Mô hình Selfie Multiclass và Face Landmarker của [MediaPipe](https://ai.google.dev/edge/mediapipe) (Apache 2.0). Mô hình IS-Net từ [DIS](https://github.com/xuebinqin/DIS) (Apache 2.0), bản ONNX của [rembg](https://github.com/danielgatis/rembg), nén bằng `tools/shrink_isnet.py`. Mười phông nền do `tools/render_scenes.py` dựng, không dùng ảnh của người khác.

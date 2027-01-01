@@ -1,5 +1,20 @@
 package vn.auracam.s24.ui
 
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import vn.auracam.s24.render.Frame
+import vn.auracam.s24.vision.Keep
 import android.net.Uri
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -91,7 +106,7 @@ import kotlin.math.roundToInt
 
 internal val Ink = Color(0xFF0B0D12); internal val Panel = Color(0xFF171A22); internal val Mist = Color(0xFF9AA3B5); internal val Moon = Color(0xFFE9EDF7); internal val Aura = Color(0xFFF2C879)
 
-private enum class Tab(val label: String) { SCENE("Cảnh"), FX("Hiệu ứng"), COLOR("Màu"), ADJUST("Chỉnh") }
+private enum class Tab(val label: String) { SCENE("Cảnh"), STYLE("Mẫu"), FX("Hiệu ứng"), COLOR("Màu"), BEAUTY("Làm đẹp"), LIGHT("Ánh sáng"), BLEND("Ghép nền") }
 
 @Composable
 fun CameraScreen(vm: CameraViewModel, onReview: () -> Unit, onSettings: () -> Unit) {
@@ -102,10 +117,11 @@ fun CameraScreen(vm: CameraViewModel, onReview: () -> Unit, onSettings: () -> Un
 
     Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding()) {
         TopBar(vm, cam, onSettings)
+        Tools(vm, cam)
         Viewfinder(vm, cam, Modifier.fillMaxWidth().aspectRatio(3f / 4f))
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp, start = 8.dp, end = 8.dp)) {
             Tab.entries.forEach { t ->
-                Text(t.label, Modifier.clip(CircleShape).clickable(role = Role.Tab) { tab = t }.semantics { selected = t == tab }.padding(horizontal = 16.dp, vertical = 10.dp),
+                Text(t.label, Modifier.clip(CircleShape).clickable(role = Role.Tab) { tab = t }.semantics { selected = t == tab }.padding(horizontal = 13.dp, vertical = 9.dp),
                     color = if (t == tab) Aura else Mist, fontSize = 14.sp, fontWeight = if (t == tab) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
@@ -113,11 +129,14 @@ fun CameraScreen(vm: CameraViewModel, onReview: () -> Unit, onSettings: () -> Un
             when (tab) {
                 Tab.SCENE -> Scenes(vm) { addPack.launch(arrayOf("image/*", "video/*", "application/zip", "application/octet-stream")) }
                 Tab.FX -> Effects(vm.look, vm::change)
-                Tab.COLOR -> Colors(vm.look, vm.scene, vm::change)
-                Tab.ADJUST -> Adjust(vm.look, vm::change)
+                Tab.STYLE -> Styles(vm)
+                Tab.COLOR -> Colors(vm)
+                Tab.BEAUTY -> Beauty(vm.look, vm::change)
+                Tab.LIGHT -> LightAndDetail(vm.look, vm::change)
+                Tab.BLEND -> Blend(vm.look, vm::change)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             val last = vm.last
             Box(Modifier.size(54.dp).clip(CircleShape).background(Panel).clickable { if (last != null) onReview() else choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 .semantics { contentDescription = if (last != null) "Xem ảnh vừa chụp" else "Chọn ảnh có sẵn"; role = Role.Button }, contentAlignment = Alignment.Center) {
@@ -125,7 +144,8 @@ fun CameraScreen(vm: CameraViewModel, onReview: () -> Unit, onSettings: () -> Un
                 else Icon(painterResource(R.drawable.ic_add), null, Modifier.size(22.dp), tint = Mist)
                 if (vm.working > 0) CircularProgressIndicator(Modifier.fillMaxSize(), color = Aura, strokeWidth = 3.dp)
             }
-            Shutter(cam.ready && !vm.shooting, vm::shoot)
+            Shutter(cam.ready && !vm.shooting, vm.countdown > 0, vm::shoot)
+            RoundButton(R.drawable.ic_photos, "Ghép ảnh có sẵn trong máy", 46, back = Panel) { choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
             RoundButton(R.drawable.ic_flip, if (cam.front) "Chuyển sang camera sau" else "Chuyển sang camera trước", 54) { vm.camera.flip() }
         }
     }
@@ -145,6 +165,55 @@ private fun TopBar(vm: CameraViewModel, cam: CameraState, onSettings: () -> Unit
             if (update is UpdateState.Ready || update is UpdateState.Failed && update.version != null) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(9.dp).clip(CircleShape).background(Aura))
         }
     }
+}
+
+/** Hàng công cụ nhanh. Bấm để đổi sang lựa chọn kế tiếp. */
+@Composable
+private fun Tools(vm: CameraViewModel, cam: CameraState) {
+    val o = vm.options; val l = vm.look
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        fun <T> next(all: List<T>, now: T) = all[(all.indexOf(now) + 1) % all.size]
+        Tool(R.drawable.ic_timer, if (o.timer == 0) "Hẹn giờ" else "${o.timer} giây", o.timer > 0) { vm.set(o.copy(timer = next(listOf(0, 3, 5, 10), o.timer))) }
+        Tool(R.drawable.ic_frame, o.frame.label, o.frame != Frame.FULL) { vm.set(o.copy(frame = next(Frame.entries, o.frame))) }
+        Tool(R.drawable.ic_grid, "Lưới", o.grid) { vm.set(o.copy(grid = !o.grid)) }
+        Tool(null, if (l.auto > 0f) "Tự sáng: bật" else "Tự sáng: tắt", l.auto > 0f) { vm.change(l.copy(auto = if (l.auto > 0f) 0f else 0.7f)) }
+        Tool(null, when (o.keep) { Keep.PERSON -> "Chỉ người"; Keep.HELD -> "Người + đồ"; Keep.ANY -> "Mọi vật" }, o.keep != Keep.HELD) { vm.set(o.copy(keep = next(Keep.entries, o.keep))) }
+        Tool(null, if (o.burst == 1) "Chụp 1 tấm" else "Chụp liền ${o.burst}", o.burst > 1) { vm.set(o.copy(burst = next(listOf(1, 3, 5), o.burst))) }
+        Tool(null, "Cân bằng", o.level) { vm.set(o.copy(level = !o.level)) }
+    }
+}
+
+@Composable
+private fun Tool(icon: Int?, label: String, on: Boolean, onClick: () -> Unit) {
+    Row(Modifier.height(36.dp).clip(CircleShape).background(if (on) Color(0x33F2C879) else Panel).clickable(role = Role.Button, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(painterResource(icon), null, Modifier.size(18.dp), tint = if (on) Aura else Moon); Spacer(Modifier.width(6.dp)) }
+        Text(label, color = if (on) Aura else Moon, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+/** Lưới 1/3 và phần sẽ bị cắt khi lưu theo tỉ lệ khác. */
+@Composable
+private fun Guides(o: Options) = Canvas(Modifier.fillMaxSize()) {
+    val r = o.frame.ratio; val w = if (r == null) size.width else minOf(size.width, size.height * r); val h = if (r == null) size.height else minOf(size.height, size.width / r); val x = (size.width - w) / 2; val y = (size.height - h) / 2
+    if (x > 0) { drawRect(Color(0xA8000000), size = Size(x, size.height)); drawRect(Color(0xA8000000), Offset(x + w, 0f), Size(x, size.height)) }
+    if (y > 0) { drawRect(Color(0xA8000000), size = Size(size.width, y)); drawRect(Color(0xA8000000), Offset(0f, y + h), Size(size.width, y)) }
+    if (o.grid) for (i in 1..2) { drawLine(Color(0x70FFFFFF), Offset(x + w * i / 3, y), Offset(x + w * i / 3, y + h), 1.dp.toPx()); drawLine(Color(0x70FFFFFF), Offset(x, y + h * i / 3), Offset(x + w, y + h * i / 3), 1.dp.toPx()) }
+}
+
+/** Vạch ngang giữa khung, đổi màu khi máy thẳng. */
+@Composable
+private fun Level() {
+    val context = LocalContext.current; var tilt by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(Unit) {
+        val m = context.getSystemService(SensorManager::class.java)
+        val l = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) { if (kotlin.math.hypot(e.values[0], e.values[1]) > 3f) { val a = Math.toDegrees(kotlin.math.atan2(e.values[0], e.values[1]).toDouble()).toFloat(); tilt += (a - tilt) * 0.2f } }
+            override fun onAccuracyChanged(s: Sensor?, a: Int) = Unit
+        }
+        m.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let { m.registerListener(l, it, SensorManager.SENSOR_DELAY_UI) }; onDispose { m.unregisterListener(l) }
+    }
+    val flat = kotlin.math.abs(tilt) < 1f
+    Box(Modifier.width(130.dp).height(2.dp).graphicsLayer { rotationZ = tilt }.background(if (flat) Aura else Color(0xB0FFFFFF)))
 }
 
 @Composable
@@ -182,13 +251,18 @@ private fun Viewfinder(vm: CameraViewModel, cam: CameraState, modifier: Modifier
         val note = when {
             !cam.ready -> "Đang mở máy ảnh…"
             vm.heat == Heat.HOT -> "Máy đang nóng, khung xem trước chạy nhẹ lại"
-            !vm.status.person && vm.status.fps > 0 && vm.look.sceneId != Look.NO_SCENE -> "Đưa người vào khung để ghép cảnh"
+            !vm.status.person && vm.status.fps > 0 && vm.look.sceneId != Look.NO_SCENE -> if (vm.options.keep == Keep.ANY) "Vật được tách sau khi chụp" else "Đưa người vào khung để ghép cảnh"
             else -> null
         }
         AnimatedVisibility(note != null, Modifier.align(Alignment.TopCenter).padding(12.dp), enter = fadeIn(), exit = fadeOut()) {
             Text(note.orEmpty(), Modifier.clip(CircleShape).background(Color(0xB0000000)).padding(horizontal = 14.dp, vertical = 7.dp), color = Moon, fontSize = 13.sp)
         }
 
+        Guides(vm.options)
+        if (vm.options.level) Box(Modifier.align(Alignment.Center)) { Level() }
+        if (vm.countdown > 0) Text("${vm.countdown}", Modifier.align(Alignment.Center), color = Moon, fontSize = 110.sp, fontWeight = FontWeight.Light)
+        if (vm.options.nightHint && vm.status.dark && note == null && cam.mode == ShotMode.STANDARD && ShotMode.NIGHT in cam.modes)
+            Text("Thiếu sáng · chạm để bật chụp Đêm", Modifier.align(Alignment.TopCenter).padding(12.dp).clip(CircleShape).background(Color(0xD0F2C879)).clickable { vm.camera.setMode(ShotMode.NIGHT) }.padding(horizontal = 14.dp, vertical = 8.dp), color = Ink, fontSize = 13.sp)
         if (vm.split > 0f) SplitHandle(vm.split, px) { vm.compare(it) }
 
         Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).clip(CircleShape).background(Color(0x80000000)).padding(3.dp)) {
@@ -237,17 +311,17 @@ private fun Tile(label: String, on: Boolean, onClick: () -> Unit, picture: @Comp
 }
 
 /** Một thanh trượt dùng chung cho nhiều thông số: chọn thông số ở hàng trên, kéo ở dưới. */
-private class Param(val label: String, val value: Float, val set: (Float) -> Look)
+private class Param(val label: String, val value: Float, val both: Boolean = false, val set: (Float) -> Look)
 
 @Composable
 private fun ParamStrip(params: List<Param>, onChange: (Look) -> Unit, showZero: Boolean = false) {
     var i by rememberSaveable(params.size) { mutableIntStateOf(0) }; val p = params[i.coerceIn(params.indices)]
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-            params.forEachIndexed { k, q -> Chip(q.label, k == i, mark = showZero && q.value > 0f) { i = k } }
+            params.forEachIndexed { k, q -> Chip(q.label, k == i, mark = showZero && q.value > 0f || q.both && q.value != 0f) { i = k } }
         }
         Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Slider(p.value, { onChange(p.set(it)) }, Modifier.weight(1f).semantics { contentDescription = p.label }, colors = sliderColors())
+            Slider(p.value, { onChange(p.set(if (p.both && kotlin.math.abs(it) < 0.04f) 0f else it)) }, Modifier.weight(1f).semantics { contentDescription = p.label }, valueRange = if (p.both) -1f..1f else 0f..1f, colors = sliderColors())
             Text("${(p.value * 100).roundToInt()}", Modifier.width(44.dp), color = Moon, fontSize = 14.sp, textAlign = TextAlign.End)
         }
     }
@@ -257,29 +331,67 @@ private fun ParamStrip(params: List<Param>, onChange: (Look) -> Unit, showZero: 
 private fun Effects(l: Look, onChange: (Look) -> Unit) = ParamStrip(Fx.entries.map { f -> Param(f.label, l.fx[f] ?: 0f) { v -> l.copy(fx = if (v <= 0.01f) l.fx - f else l.fx + (f to v)) } }, onChange, showZero = true)
 
 @Composable
-private fun Colors(l: Look, scene: ScenePack?, onChange: (Look) -> Unit) {
+private fun Styles(vm: CameraViewModel) {
+    var naming by remember { mutableStateOf(false) }; var removing by remember { mutableStateOf<Recipe?>(null) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) { Look.STYLES.forEach { (n, l) -> val v = vm.look.styledLike(l); Chip(n, v == vm.look) { vm.change(v) } } }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Chip("+ Lưu mẫu của tôi", false) { naming = true }
+            vm.recipes.forEach { r ->
+                val v = vm.look.styledLike(r.look); Chip(r.name, v == vm.look) { vm.change(v) }
+                Box(Modifier.size(32.dp).clip(CircleShape).clickable { removing = r }.semantics { contentDescription = "Xóa mẫu ${r.name}" }, contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_close), null, Modifier.size(14.dp), tint = Mist) }
+            }
+        }
+    }
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog({ naming = false }, { TextButton({ vm.saveRecipe(name.trim()); naming = false }, enabled = name.isNotBlank()) { Text("Lưu") } }, dismissButton = { TextButton({ naming = false }) { Text("Hủy") } },
+            title = { Text("Lưu mẫu chỉnh") }, text = { OutlinedTextField(name, { name = it.take(20) }, label = { Text("Tên mẫu") }, singleLine = true) })
+    }
+    removing?.let { r -> AlertDialog({ removing = null }, { TextButton({ vm.deleteRecipe(r); removing = null }) { Text("Xóa mẫu") } }, dismissButton = { TextButton({ removing = null }) { Text("Giữ lại") } }, title = { Text("Xóa mẫu “${r.name}”?") }) }
+}
+
+@Composable
+private fun Colors(vm: CameraViewModel) {
+    val l = vm.look; val own = vm.scene?.lut?.takeIf { it !in Lut.BUILTIN }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-            Lut.BUILTIN.forEach { (k, name) -> Chip(name, l.lut == k) { onChange(l.copy(lut = k)) } }
-            scene?.lut?.takeIf { it !in Lut.BUILTIN }?.let { k -> Chip("Màu của gói", l.lut == k) { onChange(l.copy(lut = k)) } }
+        LazyRow(Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(Lut.BUILTIN.toList() + listOfNotNull(own?.let { it to "Của gói" }), key = { it.first }) { (k, name) ->
+                val pic by produceState<android.graphics.Bitmap?>(null, k, l.sceneId) { value = vm.swatch(k, vm.scene) }
+                Column(Modifier.width(62.dp).clickable(role = Role.Button) { vm.change(l.copy(lut = k)) }.semantics { selected = l.lut == k }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(62.dp, 58.dp).clip(RoundedCornerShape(10.dp)).background(Panel).border(if (l.lut == k) 2.dp else 0.dp, if (l.lut == k) Aura else Color.Transparent, RoundedCornerShape(10.dp))) { pic?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+                    Text(name, color = if (l.lut == k) Aura else Mist, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
         Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Slider(l.lutAmount, { onChange(l.copy(lutAmount = it)) }, Modifier.weight(1f).semantics { contentDescription = "Độ đậm màu" }, enabled = l.lut != "none", colors = sliderColors())
+            Slider(l.lutAmount, { vm.change(l.copy(lutAmount = it)) }, Modifier.weight(1f).semantics { contentDescription = "Độ đậm màu" }, enabled = l.lut != "none", colors = sliderColors())
             Text("${(l.lutAmount * 100).roundToInt()}", Modifier.width(44.dp), color = if (l.lut == "none") Mist else Moon, fontSize = 14.sp, textAlign = TextAlign.End)
         }
     }
 }
 
 @Composable
-private fun Adjust(l: Look, onChange: (Look) -> Unit) = ParamStrip(listOf(
-    Param("Hòa trộn", l.realism) { l.copy(realism = it) }, Param("Viền sáng", l.rim) { l.copy(rim = it) }, Param("Làm đẹp", l.smooth, l::withBeauty),
-    Param("Mịn da", l.smooth) { l.copy(smooth = it) }, Param("Sáng mắt", l.eyes) { l.copy(eyes = it) }, Param("Đều màu da", l.tone) { l.copy(tone = it) },
-    Param("Thon hàm", l.jaw) { l.copy(jaw = it) }, Param("Khối mặt", l.sculpt) { l.copy(sculpt = it) }, Param("Xóa phông", l.blur) { l.copy(blur = it) }, Param("Hạt phim", l.grain) { l.copy(grain = it) },
+private fun Beauty(l: Look, onChange: (Look) -> Unit) = ParamStrip(listOf(
+    Param("Tất cả", l.smooth, set = l::withBeauty), Param("Mịn da", l.smooth) { l.copy(smooth = it) }, Param("Sáng mắt", l.eyes) { l.copy(eyes = it) }, Param("Đều màu da", l.tone) { l.copy(tone = it) },
+    Param("Thon hàm", l.jaw) { l.copy(jaw = it) }, Param("Khối mặt", l.sculpt) { l.copy(sculpt = it) },
 ), onChange)
 
 @Composable
-private fun Shutter(enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(78.dp).border(3.dp, if (enabled) Moon else Mist, CircleShape).padding(7.dp).clip(CircleShape).background(if (enabled) Moon else Mist).clickable(enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = "Chụp" })
+private fun LightAndDetail(l: Look, onChange: (Look) -> Unit) = ParamStrip(listOf(
+    Param("Tự làm sáng", l.auto) { l.copy(auto = it) }, Param("Độ sáng", l.bright, true) { l.copy(bright = it) }, Param("Tương phản", l.contrast, true) { l.copy(contrast = it) },
+    Param("Vùng tối", l.shadows, true) { l.copy(shadows = it) }, Param("Vùng sáng", l.highlights, true) { l.copy(highlights = it) }, Param("Ấm lạnh", l.warmth, true) { l.copy(warmth = it) }, Param("Độ rực", l.vivid, true) { l.copy(vivid = it) },
+    Param("Độ nét", l.sharp) { l.copy(sharp = it) }, Param("Độ trong", l.clarity) { l.copy(clarity = it) }, Param("Khử nhiễu", l.denoise) { l.copy(denoise = it) }, Param("Tối góc", l.vignette) { l.copy(vignette = it) }, Param("Hạt phim", l.grain) { l.copy(grain = it) },
+), onChange)
+
+@Composable
+private fun Blend(l: Look, onChange: (Look) -> Unit) = ParamStrip(listOf(
+    Param("Hòa trộn", l.realism) { l.copy(realism = it) }, Param("Viền sáng", l.rim) { l.copy(rim = it) }, Param("Xóa phông nền", l.blur) { l.copy(blur = it) },
+), onChange)
+
+@Composable
+private fun Shutter(enabled: Boolean, counting: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(78.dp).border(3.dp, if (enabled) Moon else Mist, CircleShape).padding(7.dp).clip(CircleShape).background(if (enabled) Moon else Mist).clickable(enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = if (counting) "Hủy hẹn giờ" else "Chụp" }, contentAlignment = Alignment.Center) { if (counting) Box(Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)).background(Ink)) }
 }
 
 @Composable

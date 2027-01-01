@@ -157,6 +157,9 @@ class Gl(private val source: (String) -> String) {
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
     }
 
+    /** Chỉ cho [f] vẽ vào một ô của khung đích. Gốc y không quan trọng khi ô cao hết khung. */
+    fun clip(x: Int, y: Int, w: Int, h: Int, f: () -> Unit) { GLES30.glEnable(GLES30.GL_SCISSOR_TEST); GLES30.glScissor(x, y, w, h); f(); GLES30.glDisable(GLES30.GL_SCISSOR_TEST) }
+
     fun read(from: Fbo, into: Buffer) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, from.id)
         GLES30.glReadPixels(0, 0, from.w, from.h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, into); check("đọc ảnh")

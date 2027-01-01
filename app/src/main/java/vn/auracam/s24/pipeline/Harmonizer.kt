@@ -49,8 +49,8 @@ object Harmonizer {
     /** [realism] 0 là giữ nguyên người, 1 là theo hẳn cảnh. */
     fun match(s: SubjectStats, light: SceneLight, realism: Float): Match {
         // Da trong cảnh tối vẫn sáng hơn nền, như ảnh chân dung chụp đêm thật.
-        val want = (0.25f * (light.key / 0.18f).pow(0.34f)).coerceIn(0.07f, 0.42f)
-        val ev = (ln(want / max(s.skinLuma, 0.01f)) * (0.15f + 0.75f * realism)).coerceIn(ln(0.22f), ln(2.4f)) * if (realism <= 0f) 0f else 1f
+        val want = (0.27f * (light.key / 0.18f).pow(0.20f)).coerceIn(0.15f, 0.42f)
+        val ev = (ln(want / max(s.skinLuma, 0.01f)) * (0.15f + 0.75f * realism)).coerceIn(ln(0.22f), ln(3f)) * if (realism <= 0f) 0f else 1f
         val from = Rgb.WHITE.mix(s.illuminant, 0.45f).chroma(); val to = light.color.chroma().mix(light.ambient.chroma(), 0.45f).chroma()
         val k = 0.42f * realism
         fun ch(a: Float, b: Float) = (b / max(a, 0.15f)).coerceIn(0.25f, 4f).pow(k)

@@ -17,9 +17,9 @@ uniform vec3 uLightDir, uLightColor, uAmbient;   // y hướng xuống, z hướ
 uniform vec3 uShadowTint;
 uniform vec4 uRelight;                           // chiếu lại, viền sáng, ánh nền quấn viền, sương
 uniform vec2 uLightPos;
-uniform vec4 uFx; uniform float uPetal;          // bụi sáng, bokeh, tia sáng, sương
+uniform vec4 uFx, uFx2;                          // bụi sáng, bokeh, tia sáng, sương; cánh hoa, tuyết, lấp lánh, mưa
 uniform vec4 uFeet;                              // bóng chân: x, y, nửa rộng, độ đậm
-uniform float uFall, uGrain, uBgNoise, uLutMix, uAspect, uTime, uSplit, uScene, uSeed;
+uniform float uFall, uBgNoise, uLutMix, uAspect, uTime, uScene, uSeed;
 uniform vec2 uOut;
 in vec2 vUv; out vec4 o;
 #include matte.glsl
@@ -53,12 +53,11 @@ vec3 beautify(vec2 p, vec3 c, vec4 parts, vec4 feat) {
 
 vec3 lut(vec3 c) { float n = float(textureSize(uLut, 0).x); return mix(c, texture(uLut, c * (n - 1.0) / n + 0.5 / n).rgb, uLutMix); }
 
-float grainAt(vec2 px) { // hạt phim: nhiễu mịn cỡ 1,5 điểm ảnh ở khổ 12 MP
+float grainAt(vec2 px) { // nhiễu mịn cỡ 1,5 điểm ảnh ở khổ 12 MP
     vec2 q = px * (3000.0 / uOut.x) / 1.6; return (vnoise(q + uSeed) + vnoise(q * 1.9 + uSeed + 31.0) - 1.0);
 }
 
 void main() {
-    if (vUv.x < uSplit) { o = vec4(texture(uSrc, vUv).rgb, 1.0); return; }
     vec2 p = warp(vUv);
     vec3 I = texture(uSrc, p).rgb; vec4 parts = texture(uParts, p);
     vec2 f = uFaceBox.z > 0.0 ? (p - uFaceBox.xy) / uFaceBox.zw : vec2(-1.0);
@@ -67,7 +66,7 @@ void main() {
 
     if (uScene < 0.5) { // không thay nền: chỉ làm đẹp, hiệu ứng nhẹ và màu
         vec3 c = toLinear(beautify(p, I, parts, feat)); c = fxFront(fxBack(c, vUv), vUv, 0.0);
-        c = lut(clamp(toSrgb(c), 0.0, 1.0)); o = vec4(c + grainAt(gl_FragCoord.xy) * uGrain, 1.0); return;
+        c = lut(clamp(toSrgb(c), 0.0, 1.0)); o = vec4(c, 1.0); return;
     }
 
     float hair = clamp(parts.r * 1.5, 0.0, 1.0), a = matte(p, I, hair);
@@ -92,7 +91,7 @@ void main() {
     float w = 0.25, nl = max((dot(N, uLightDir) + w) / (1.0 + w), 0.0), flat0 = max((uLightDir.z + w) / (1.0 + w), 0.0);
     vec3 shade = (uAmbient + uLightColor * nl) / max(luma(uAmbient + uLightColor * flat0), 0.05);
     shade = mix(vec3(luma(shade)), shade, 0.45); // màu đã khớp ở trên, ở đây chủ yếu là sáng tối
-    L *= mix(vec3(1.0), clamp(shade, 0.35, 2.6), uRelight.x);
+    L *= mix(vec3(1.0), clamp(shade, 0.55, 2.4), uRelight.x);
     vec3 side = toLinear(texture(uEnv, clamp(vUv + N.xy * 0.30, 0.0, 1.0)).rgb); float sl = max(luma(side), 1e-3);
     L *= mix(vec3(1.0), clamp(side / sl, 0.5, 1.8), 0.22 * uRelight.x);
 
@@ -101,7 +100,7 @@ void main() {
     // Viền sáng: chỉ ở mép quay về phía nguồn sáng, bám theo sợi tóc và nếp áo.
     vec2 dir = normalize(uLightDir.xy + 1e-4) / vec2(uAspect, 1.0);
     float open = 1.0 - texture(uShape, p + dir * 0.011).r, open2 = 1.0 - texture(uWide, p + dir * 0.030).g;
-    float rim = a * (pow(clamp(open, 0.0, 1.0), 1.4) * 0.95 + open2 * open2 * 0.35), detail = 0.35 + 1.5 * smoothstep(0.0, 0.6, luma(F));
+    float rim = a * (pow(clamp(open, 0.0, 1.0), 1.4) * 0.95 + open2 * open2 * 0.20), detail = 0.35 + 1.5 * smoothstep(0.0, 0.6, luma(F));
     vec3 behind = toLinear(texture(uEnv, clamp(vUv + dir * 0.10, 0.0, 1.0)).rgb);
     L += uLightColor * (0.20 + 0.75 * luma(behind)) * rim * detail * (0.75 + 0.6 * hair) * uRelight.y;
 
@@ -119,6 +118,5 @@ void main() {
     c = fxFront(c, vUv, a);
     c = c / (1.0 + max(c - 0.8, 0.0)); // nén vùng cháy cho mềm
     c = lut(clamp(toSrgb(c), 0.0, 1.0));
-    c += grainAt(gl_FragCoord.xy) * uGrain * (1.15 - 0.7 * luma(c));
     o = vec4(clamp(c + (hash12(gl_FragCoord.xy) - 0.5) / 255.0, 0.0, 1.0), 1.0);
 }

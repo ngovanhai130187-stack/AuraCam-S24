@@ -63,7 +63,7 @@ android {
     }
 
     // Mô hình phải nằm nguyên trong APK để nạp thẳng bằng mmap.
-    androidResources { noCompress += listOf("tflite", "task") }
+    androidResources { noCompress += listOf("tflite", "task", "onnx") }
     packaging { resources { excludes += listOf("META-INF/NOTICE", "META-INF/LICENSE") } }
     testOptions { unitTests.all { it.workingDir = rootDir } }
 }
@@ -81,6 +81,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-extensions:$camerax")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
+    // Chạy IS-Net, mô hình tách nền nét cao cho ảnh chụp.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     // litertlm là bộ chạy mô hình ngôn ngữ, app này không dùng tới.
     implementation("com.google.mediapipe:tasks-vision:1.5.0") {
         exclude(group = "com.google.ai.edge.litertlm")

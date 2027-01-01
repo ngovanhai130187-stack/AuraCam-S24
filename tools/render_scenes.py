@@ -64,12 +64,12 @@ def obj(m, loc=(0, 0, 0), rot=(0, 0, 0), s=1.0):
     o.scale = (s, s, s) if np.isscalar(s) else s
     bpy.context.collection.objects.link(o); return o
 
-def light(kind, loc, color, power, size=1.0, toward=None, angle=0.01):
+def light(kind, loc, color, power, size=1.0, toward=None, angle=0.01, spec=1.0):
     l = bpy.data.lights.new('l', kind); l.color = color; l.energy = power
     if kind == 'SUN': l.angle = angle
     elif kind == 'AREA': l.size = size
     else: l.shadow_soft_size = size
-    o = bpy.data.objects.new('l', l); o.location = loc
+    o = bpy.data.objects.new('l', l); o.location = loc; o.visible_glossy = spec > 0
     if toward is not None:
         import mathutils
         d = mathutils.Vector(toward) - mathutils.Vector(loc); o.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
@@ -335,14 +335,26 @@ def stars(n, seed=5, milky=None):
 def noise2(seed, f, octaves=6):
     x, y = uv(); return fbm(x * 0.75, y, seed, octaves, f)
 
-def moon(im, cx, cy, r, color, power):
-    x, y = uv(); dx, dy = (x - cx) * W / H, y - cy; d = np.hypot(dx, dy) / r
-    face = np.clip((1 - d) / 0.03, 0, 1) * (0.82 + 0.14 * fbm(dx / r, dy / r, 11, 5, 2.2)) * np.clip(1.05 - 0.25 * d * d, 0, 1)
-    halo = 0.20 * np.exp(-np.maximum(d - 1, 0) * 0.9) + 0.06 * np.exp(-np.maximum(d - 1, 0) * 0.22)
-    return im * (1 - np.clip((1 - d) / 0.03, 0, 1))[..., None] + (face + halo)[..., None] * np.array(color) * power
+def moon(im, cx, cy, r, color, power, glowk=1.0):
+    """Trăng rằm: biển tối, hố va chạm có tia, mép tối nhẹ. Giữ độ sáng vừa phải để không cháy mất chi tiết."""
+    x, y = uv(); dx, dy = (x - cx) * W / H, y - cy; d = np.hypot(dx, dy) / r; X, Y = dx / r, dy / r; rs = np.random.RandomState(4)
+    sea = np.clip(0.42 + 0.95 * fbm(X + 0.3, Y, 11, 7, 1.9) + 0.5 * np.exp(-((X + 0.30) ** 2 + (Y + 0.25) ** 2) / 0.16) - 0.45 * np.exp(-((X - 0.1) ** 2 + (Y - 0.75) ** 2) / 0.12), 0, 1)
+    f = 1.0 - 0.72 * sea * sea * (3 - 2 * sea) + 0.09 * fbm(X, Y, 23, 6, 8.0)
+    for k in range(420):
+        an, q = rs.uniform(0, 6.283), math.sqrt(rs.uniform()) * 0.95; c = (q * math.cos(an), q * math.sin(an)); R = 0.006 + 0.040 * rs.uniform() ** 7
+        e = np.hypot(X - c[0], Y - c[1]) / R; g = 0.5 + 0.5 * (X - c[0] + c[1] - Y) / (R * 1.4); f += 0.09 * np.exp(-((e - 1) / 0.30) ** 2) * np.clip(g, 0, 1) - 0.05 * np.exp(-(e / 0.8) ** 4)
+    tx, ty = X - 0.12, Y - 0.68; th = np.arctan2(ty, tx); rr = np.hypot(tx, ty)  # hố Tycho có các tia sáng
+    f += 0.22 * np.exp(-rr * 2.6) * np.clip(np.sin(th * 7 + 1) + 0.6 * np.sin(th * 11), 0, 1) + 0.2 * np.exp(-(rr / 0.05) ** 2)
+    m = np.clip((1 - d) * r * H / 1.5, 0, 1); face = m * np.clip(f, 0.1, 1.25) * np.sqrt(np.clip(1.08 - 0.42 * d * d, 0, 1))
+    halo = glowk * (0.16 * np.exp(-np.maximum(d - 1, 0) * 1.3) + 0.05 * np.exp(-np.maximum(d - 1, 0) * 0.28)) * (1 - m * 0.9)
+    return im * (1 - m[..., None]) + (face + halo)[..., None] * np.array(color) * power
 
-def finish(name, im, exposure=1.0, bloom=0.10, vignette=0.25, contrast=1.0):
+def sharpen(im, k):
+    return np.maximum(im + k * (im - blur(im, 2 * H / 1920)), im * 0.5)
+
+def finish(name, im, exposure=1.0, bloom=0.10, vignette=0.25, contrast=1.0, crisp=0.35):
     im = np.maximum(im * exposure, 0)
+    if crisp: im = sharpen(im, crisp)
     im = im + bloom * (blur(np.minimum(np.maximum(im - 0.7, 0), 6), H / 90) + 0.7 * blur(np.minimum(np.maximum(im - 0.7, 0), 6), H / 25))
     x, y = uv(); im *= (1 - vignette * np.clip(((x - 0.5) ** 2 * 1.6 + (y - 0.5) ** 2 * 1.6), 0, 1))[..., None]
     a = 2.51 * im * im * 0.36 + 0.03 * im * 0.6; im = np.clip(a / (2.43 * im * im * 0.36 + 0.59 * im * 0.6 + 0.14), 0, 1)

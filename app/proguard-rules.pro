@@ -8,3 +8,5 @@
 # Flogger dò tên lớp trên ngăn xếp; đổi tên hay gộp hàm là MediaPipe sập khi khởi tạo.
 -keep class com.google.common.flogger.** { *; }
 -dontwarn com.google.common.flogger.**
+# Mã native của ONNX Runtime tìm lớp Java theo tên.
+-keep class ai.onnxruntime.** { *; }

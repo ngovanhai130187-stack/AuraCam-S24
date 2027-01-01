@@ -1,0 +1,39 @@
+{
+ "format": 1,
+ "id": "moon_blossom",
+ "name": "Hoa đào dưới trăng",
+ "background": "bg.webp",
+ "light": {
+  "x": -0.14,
+  "y": 0.66,
+  "z": -0.3,
+  "u": 0.42,
+  "v": 0.235,
+  "color": [
+   0.86,
+   1.0,
+   1.34
+  ],
+  "ambient": [
+   0.66,
+   0.66,
+   0.92
+  ],
+  "shadow": [
+   0.005,
+   0.005,
+   0.014
+  ],
+  "key": 0.11,
+  "contrast": 1.03,
+  "haze": 0.04,
+  "kelvin": 7800
+ },
+ "fx": {
+  "petal": 0.55,
+  "dust": 0.15
+ },
+ "lut": "rose_dusk",
+ "lutAmount": 0.35,
+ "blur": 0.08
+}

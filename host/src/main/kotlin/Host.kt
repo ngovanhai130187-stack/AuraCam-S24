@@ -25,21 +25,27 @@ fun main(a: Array<String>) {
     val p = if (crop != null) SubjectMask.refine(whole, parts(crop), File(dir, "crop.txt").readText().trim().split(' ').map(String::toFloat).toFloatArray(), 768, 1024) else whole
     val faces = File(dir, "face.txt").takeIf { it.exists() }?.readText()?.trim()?.lines()?.filter { it.isNotBlank() }?.map { l -> Face(l.split(' ').map(String::toFloat).toFloatArray()) }.orEmpty()
     val map = FaceMapper(FaceMapper.parseTriangles(File("app/src/main/assets/models/face_mesh.txt").readText())).map(faces, srcImg.width.toFloat() / srcImg.height)
-    val small = pipe.readSmall(src, "stats", 256, 256); val st = SubjectStats.measure(small, p)
-    pipe.setSubject(Subject(SubjectMask.images(p), map, st, p.bounds()))
+    fun f0(k: String, d: Float) = kv[k]?.toFloat() ?: d
+    val d0 = Look(); val tone = AutoTone.measure(pipe.readSmall(src, "stats", 256, 256)); println("$tone"); val lit = gl.fbo(src.w, src.h, mip = true); pipe.develop(src, tone, d0.copy(auto = f0("auto_tone", d0.auto), denoise = f0("denoise", d0.denoise)), 0.012f, lit, 4); val dev = lit.tex[0]
+    val cut = File(dir, "cut.bin").takeIf { it.exists() && kv["cut"] != "0" && q == Quality.PHOTO }?.let { val c = ByteBuffer.wrap(it.readBytes()).order(ByteOrder.LITTLE_ENDIAN); val w = c.int; val h = c.int; Cutout(w, h, FloatArray(w * h) { c.float }, floatArrayOf(0f, 0f, 1f, 1f)) }
+    val full = if (q == Quality.PHOTO && crop == null) SubjectMask.refine(p, p, floatArrayOf(0f, 0f, 1f, 1f), 768, 1024) else p
+    full.alpha = SubjectMask.fuse(full, cut, Keep.valueOf(kv["keep"] ?: "HELD"))
+    val small = pipe.readSmall(dev, "stats", 256, 256); val st = SubjectStats.measure(small, full)
+    pipe.setSubject(Subject(SubjectMask.images(full), map, st, full.bounds(), cut != null))
     fun f(k: String, d: Float) = kv[k]?.toFloat() ?: d
     for (id in a[2].split(",")) {
-        var look = Look(sceneId = id).withBeauty(f("beauty", 0.4f)).copy(realism = f("realism", 0.75f), rim = f("rim", 0.55f))
+        var look = Look(sceneId = id).withBeauty(f("beauty", 0.4f)).copy(realism = f("realism", d0.realism), rim = f("rim", 0.55f), clarity = f("clarity", d0.clarity), sharp = f("sharp", d0.sharp), bright = f("bright", 0f))
+        kv["style"]?.let { n -> look = look.styledLike(Look.STYLES.first { it.first == n }.second) }
         if (id != "none") {
             val sd = File("app/src/main/assets/scenes/$id"); val pack = ScenePack.fromJson(JSONObject(File(sd, "pack.json").readText()), id)
             val bgImg = ImageIO.read(File(kv["bgdir"] ?: sd.path, kv["bgdir"]?.let { "$id.png" } ?: "bg.png"))
             val t = upload(gl, bgImg); val auto = SceneAnalyzer.analyze(Pixels(96, 128, bytes(scale(bgImg, 96, 128))))
             val l = if (kv["auto"] == "1") auto else pack.light ?: auto; println("$id đo tự động: $auto")
-            pipe.setScene(t, l); pipe.setLut(Lut.builtin(pack.lut)); look = look.copy(fx = pack.fx, lut = pack.lut, lutAmount = pack.lutAmount, blur = pack.blur)
+            pipe.setScene(t, l); look = look.copy(fx = kv["fx"]?.let { x -> Fx.entries.filter { it.key in x }.associateWith { 0.8f } } ?: pack.fx, lut = kv["lut"] ?: pack.lut, lutAmount = pack.lutAmount, blur = pack.blur); pipe.setLut(Lut.builtin(look.lut))
             println("$id $st ${Harmonizer.match(st, l, look.realism)}")
-        } else pipe.setScene(null, null)
+        } else { pipe.setScene(null, null); look = look.copy(lut = kv["lut"] ?: "none"); pipe.setLut(Lut.builtin(look.lut)) }
         val out = gl.fbo(src.w, src.h); val t0 = System.nanoTime()
-        pipe.render(src, look, f("t", 7f), f("split", 0f), out, 0, 0, out.w, out.h, 8)
+        pipe.render(dev, src, look, f("t", 7f), f("split", 0f), out, 0, 0, out.w, out.h, 8)
         val b = ByteBuffer.allocateDirect(out.w * out.h * 4).order(ByteOrder.nativeOrder()); gl.read(out, b); println("$id ${(System.nanoTime() - t0) / 1000000} ms")
         val im = BufferedImage(out.w, out.h, BufferedImage.TYPE_INT_RGB)
         for (i in 0 until out.w * out.h) im.setRGB(i % out.w, i / out.w, ((b.get(i * 4).toInt() and 255) shl 16) or ((b.get(i * 4 + 1).toInt() and 255) shl 8) or (b.get(i * 4 + 2).toInt() and 255))

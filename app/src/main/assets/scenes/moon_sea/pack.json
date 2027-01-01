@@ -1,0 +1,38 @@
+{
+ "format": 1,
+ "id": "moon_sea",
+ "name": "Trăng trên biển",
+ "background": "bg.webp",
+ "light": {
+  "x": 0.2,
+  "y": 0.5,
+  "z": -0.45,
+  "u": 0.6,
+  "v": 0.285,
+  "color": [
+   1.32,
+   0.98,
+   0.66
+  ],
+  "ambient": [
+   0.55,
+   0.56,
+   0.86
+  ],
+  "shadow": [
+   0.005,
+   0.005,
+   0.014
+  ],
+  "key": 0.09,
+  "contrast": 1.03,
+  "haze": 0.03,
+  "kelvin": 4200
+ },
+ "fx": {
+  "dust": 0.15
+ },
+ "lut": "moon_gold",
+ "lutAmount": 0.55,
+ "blur": 0.08
+}

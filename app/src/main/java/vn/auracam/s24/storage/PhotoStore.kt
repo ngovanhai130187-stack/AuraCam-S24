@@ -25,8 +25,10 @@ class PhotoStore(private val context: Context) {
     /** Ảnh gốc: chép nguyên từng byte, giữ cả EXIF và lớp HDR. */
     fun saveOriginal(from: File, name: String): Uri = save("$name.jpg", "image/jpeg") { o -> from.inputStream().use { it.copyTo(o) } }
 
-    fun saveComposite(b: Bitmap, name: String, exifFrom: File?): Uri {
-        val uri = save("$name.jpg", "image/jpeg") { o -> if (!b.compress(Bitmap.CompressFormat.JPEG, 95, o)) throw IOException("Không nén được ảnh") }
+    fun delete(u: Uri) { runCatching { context.contentResolver.delete(u, null, null) } }
+
+    fun saveComposite(b: Bitmap, name: String, exifFrom: File?, quality: Int = 96): Uri {
+        val uri = save("$name.jpg", "image/jpeg") { o -> if (!b.compress(Bitmap.CompressFormat.JPEG, quality, o)) throw IOException("Không nén được ảnh") }
         // Mất thông số chụp không đáng để bỏ cả tấm ảnh.
         if (exifFrom != null) runCatching {
             val a = ExifInterface(exifFrom)
