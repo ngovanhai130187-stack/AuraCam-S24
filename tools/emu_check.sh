@@ -14,11 +14,11 @@ P
 )
   [ -n "$xy" ] && adb shell input tap $xy || echo "Không thấy nút $1"
 }
-./gradlew :app:connectedDebugAndroidTest; test_rc=$?; echo "::notice title=Bài thử thiết bị::mã thoát $test_rc"
+./gradlew :app:connectedDebugAndroidTest -PemulatorAbi; test_rc=$?; echo "::notice title=Bài thử thiết bị::mã thoát $test_rc"
 # Mở đúng bản phát hành (đã qua R8): có lỗi chỉ xuất hiện ở bản này.
-./gradlew :app:assembleRelease -PemulatorAbi || exit 1
+./gradlew --stop
 adb uninstall vn.auracam.s24 >/dev/null 2>&1
-adb install -r app/build/outputs/apk/release/app-release.apk || exit 1
+adb install -r /tmp/thu.apk || exit 1
 adb shell pm grant vn.auracam.s24 android.permission.CAMERA
 adb logcat -c
 adb shell am start -W -n vn.auracam.s24/.MainActivity

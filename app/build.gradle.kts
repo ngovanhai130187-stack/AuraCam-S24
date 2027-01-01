@@ -4,7 +4,7 @@ plugins {
 }
 
 // Muốn phát hành bản mới thì tăng số này rồi đẩy lên nhánh main.
-val appVersion = "1.0.0"
+val appVersion = "1.1.0"
 
 // Kho GitHub mà app vào xem bản mới. GitHub Actions tự điền đúng kho đang build.
 val updateRepo = System.getenv("GITHUB_REPOSITORY") ?: "ngovanhai130187-stack/AuraCam-S24"
