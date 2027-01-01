@@ -358,7 +358,7 @@ private fun Colors(vm: CameraViewModel) {
         LazyRow(Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(Lut.BUILTIN.toList() + listOfNotNull(own?.let { it to "Của gói" }), key = { it.first }) { (k, name) ->
                 val pic by produceState<android.graphics.Bitmap?>(null, k, l.sceneId) { value = vm.swatch(k, vm.scene) }
-                Column(Modifier.width(62.dp).clickable(role = Role.Button) { vm.change(l.copy(lut = k)) }.semantics { selected = l.lut == k }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(62.dp).clickable(role = Role.Button) { vm.change(l.copy(lut = k, lutAmount = if (k == "noir") 1f else if (l.lut == "noir" || l.lut == "none") 0.7f else l.lutAmount)) }.semantics { selected = l.lut == k }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(62.dp, 58.dp).clip(RoundedCornerShape(10.dp)).background(Panel).border(if (l.lut == k) 2.dp else 0.dp, if (l.lut == k) Aura else Color.Transparent, RoundedCornerShape(10.dp))) { pic?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
                     Text(name, color = if (l.lut == k) Aura else Mist, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

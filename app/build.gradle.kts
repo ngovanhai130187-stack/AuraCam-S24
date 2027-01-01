@@ -64,7 +64,8 @@ android {
 
     // Mô hình phải nằm nguyên trong APK để nạp thẳng bằng mmap.
     androidResources { noCompress += listOf("tflite", "task", "onnx") }
-    packaging { resources { excludes += listOf("META-INF/NOTICE", "META-INF/LICENSE") } }
+    // Nén thư viện native: APK tải về nhẹ hơn khoảng một phần tư.
+    packaging { jniLibs.useLegacyPackaging = true; resources { excludes += listOf("META-INF/NOTICE", "META-INF/LICENSE") } }
     testOptions { unitTests.all { it.workingDir = rootDir } }
 }
 

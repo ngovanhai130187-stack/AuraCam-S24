@@ -100,8 +100,9 @@ class CoreTest {
         for (bad in listOf("", "LUT_3D_SIZE 2\n0 0 0\n", "LUT_1D_SIZE 4\n", "LUT_3D_SIZE 999\n", "0 0 0\n")) assertThrows(bad, IllegalArgumentException::class.java) { Lut.parseCube(bad.reader().buffered()) }
     }
 
+    /** Thang xám phải còn gần như cũ để ảnh không bệt; "Hoài niệm" cố ý ngả nâu nên được lệch nhiều hơn. */
     @Test fun builtInColoursStayCloseToTheOriginal() {
-        for (name in Lut.BUILTIN.keys) { val l = Lut.builtin(name); val n = l.n; assertTrue(l.rgb.all { it in 0f..1f }); for (i in 0 until n) { val k = (i * n * n + i * n + i) * 3; for (c in 0..2) assertEquals(name, i / (n - 1f), l.rgb[k + c], .12f) } }
+        for (name in Lut.BUILTIN.keys) { val l = Lut.builtin(name); val n = l.n; assertTrue(l.rgb.all { it in 0f..1f }); for (i in 0 until n) { val k = (i * n * n + i * n + i) * 3; for (c in 0..2) assertEquals(name, i / (n - 1f), l.rgb[k + c], if (name == "sepia") .20f else .12f) } }
     }
 
     @Test fun builtInPacksAreCompleteAndSurviveExport() {

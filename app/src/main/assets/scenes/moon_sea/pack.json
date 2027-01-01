@@ -33,6 +33,6 @@
   "dust": 0.15
  },
  "lut": "moon_gold",
- "lutAmount": 0.55,
+ "lutAmount": 0.3,
  "blur": 0.08
 }
