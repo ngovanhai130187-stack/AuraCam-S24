@@ -20,11 +20,13 @@ P
 adb uninstall vn.auracam.s24 >/dev/null 2>&1
 adb install -r /tmp/thu.apk || exit 1
 adb shell pm grant vn.auracam.s24 android.permission.CAMERA
+# Đúng kích thước màn hình mặc định của S24 Ultra (384 × 832 dp).
+adb shell wm size 1080x2340; adb shell wm density 450
 adb logcat -c
 adb shell am start -W -n vn.auracam.s24/.MainActivity
 sleep 25
 adb exec-out screencap -p > emu/app.png
-for t in "Mẫu" "Màu" "Làm đẹp" "Ánh sáng"; do tap "$t"; sleep 2; adb exec-out screencap -p > "emu/tab_$t.png"; done
+for t in "Cảnh" "Mẫu" "Màu" "Làm đẹp" "Ánh sáng"; do tap "$t"; sleep 6; adb exec-out screencap -p > "emu/tab_$t.png"; done
 tap "Cài đặt"; sleep 3; adb exec-out screencap -p > emu/caidat.png; adb shell input keyevent BACK; sleep 3
 tap "Chụp"
 # Chờ ảnh đã ghép (tên không có _goc); GPU mềm của máy ảo chậm hơn điện thoại rất nhiều.

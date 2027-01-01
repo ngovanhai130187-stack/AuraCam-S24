@@ -117,15 +117,18 @@ fun CameraScreen(vm: CameraViewModel, onReview: () -> Unit, onSettings: () -> Un
 
     Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding()) {
         TopBar(vm, cam, onSettings)
-        Tools(vm, cam)
-        Viewfinder(vm, cam, Modifier.fillMaxWidth().aspectRatio(3f / 4f))
+        // Khung ngắm nhường chỗ cho bảng chỉnh: màn hình thấp thì khung nhỏ lại, bảng chỉnh không bao giờ bị ép.
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+            Viewfinder(vm, cam, Modifier.aspectRatio(3f / 4f))
+            Tools(vm, cam)
+        }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp, start = 8.dp, end = 8.dp)) {
             Tab.entries.forEach { t ->
                 Text(t.label, Modifier.clip(CircleShape).clickable(role = Role.Tab) { tab = t }.semantics { selected = t == tab }.padding(horizontal = 13.dp, vertical = 9.dp),
                     color = if (t == tab) Aura else Mist, fontSize = 14.sp, fontWeight = if (t == tab) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(128.dp), contentAlignment = Alignment.Center) {
             when (tab) {
                 Tab.SCENE -> Scenes(vm) { addPack.launch(arrayOf("image/*", "video/*", "application/zip", "application/octet-stream")) }
                 Tab.FX -> Effects(vm.look, vm::change)
@@ -171,7 +174,7 @@ private fun TopBar(vm: CameraViewModel, cam: CameraState, onSettings: () -> Unit
 @Composable
 private fun Tools(vm: CameraViewModel, cam: CameraState) {
     val o = vm.options; val l = vm.look
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         fun <T> next(all: List<T>, now: T) = all[(all.indexOf(now) + 1) % all.size]
         Tool(R.drawable.ic_timer, if (o.timer == 0) "Hẹn giờ" else "${o.timer} giây", o.timer > 0) { vm.set(o.copy(timer = next(listOf(0, 3, 5, 10), o.timer))) }
         Tool(R.drawable.ic_frame, o.frame.label, o.frame != Frame.FULL) { vm.set(o.copy(frame = next(Frame.entries, o.frame))) }
@@ -185,7 +188,7 @@ private fun Tools(vm: CameraViewModel, cam: CameraState) {
 
 @Composable
 private fun Tool(icon: Int?, label: String, on: Boolean, onClick: () -> Unit) {
-    Row(Modifier.height(36.dp).clip(CircleShape).background(if (on) Color(0x33F2C879) else Panel).clickable(role = Role.Button, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(36.dp).clip(CircleShape).background(if (on) Color(0xD03A3222) else Color(0xB0171A22)).clickable(role = Role.Button, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Icon(painterResource(icon), null, Modifier.size(18.dp), tint = if (on) Aura else Moon); Spacer(Modifier.width(6.dp)) }
         Text(label, color = if (on) Aura else Moon, fontSize = 12.sp, maxLines = 1)
     }
@@ -254,7 +257,7 @@ private fun Viewfinder(vm: CameraViewModel, cam: CameraState, modifier: Modifier
             !vm.status.person && vm.status.fps > 0 && vm.look.sceneId != Look.NO_SCENE -> if (vm.options.keep == Keep.ANY) "Vật được tách sau khi chụp" else "Đưa người vào khung để ghép cảnh"
             else -> null
         }
-        AnimatedVisibility(note != null, Modifier.align(Alignment.TopCenter).padding(12.dp), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(note != null, Modifier.align(Alignment.TopCenter).padding(top = 54.dp, start = 12.dp, end = 12.dp), enter = fadeIn(), exit = fadeOut()) {
             Text(note.orEmpty(), Modifier.clip(CircleShape).background(Color(0xB0000000)).padding(horizontal = 14.dp, vertical = 7.dp), color = Moon, fontSize = 13.sp)
         }
 
@@ -262,7 +265,7 @@ private fun Viewfinder(vm: CameraViewModel, cam: CameraState, modifier: Modifier
         if (vm.options.level) Box(Modifier.align(Alignment.Center)) { Level() }
         if (vm.countdown > 0) Text("${vm.countdown}", Modifier.align(Alignment.Center), color = Moon, fontSize = 110.sp, fontWeight = FontWeight.Light)
         if (vm.options.nightHint && vm.status.dark && note == null && cam.mode == ShotMode.STANDARD && ShotMode.NIGHT in cam.modes)
-            Text("Thiếu sáng · chạm để bật chụp Đêm", Modifier.align(Alignment.TopCenter).padding(12.dp).clip(CircleShape).background(Color(0xD0F2C879)).clickable { vm.camera.setMode(ShotMode.NIGHT) }.padding(horizontal = 14.dp, vertical = 8.dp), color = Ink, fontSize = 13.sp)
+            Text("Thiếu sáng · chạm để bật chụp Đêm", Modifier.align(Alignment.TopCenter).padding(top = 54.dp, start = 12.dp, end = 12.dp).clip(CircleShape).background(Color(0xD0F2C879)).clickable { vm.camera.setMode(ShotMode.NIGHT) }.padding(horizontal = 14.dp, vertical = 8.dp), color = Ink, fontSize = 13.sp)
         if (vm.split > 0f) SplitHandle(vm.split, px) { vm.compare(it) }
 
         Row(Modifier.align(Alignment.BottomCenter).padding(10.dp).clip(CircleShape).background(Color(0x80000000)).padding(3.dp)) {
