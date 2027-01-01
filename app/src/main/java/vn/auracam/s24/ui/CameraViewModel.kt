@@ -44,7 +44,6 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 
 class CameraViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("look", 0)
@@ -205,17 +204,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ảnh xem trước bảng màu [name] trên cảnh đang chọn. */
     suspend fun swatch(name: String, p: ScenePack?): Bitmap? = withContext(Dispatchers.Default) {
-        runCatching {
-            val b = Bitmap.createScaledBitmap(packs.image(p ?: scenes.first(), 320), 90, 120, true); val l = packs.lut(p, name); val n = l.n; val px = IntArray(90 * 120); b.getPixels(px, 0, 90, 0, 0, 90, 120)
-            for (i in px.indices) {
-                val c = px[i]
-                fun q(v: Int) = ((v and 255) * (n - 1) / 255f).roundToInt()
-                val k = (q(c) * n * n + q(c shr 8) * n + q(c shr 16)) * 3
-                fun o(j: Int) = (l.rgb[k + j] * 255).roundToInt()
-                px[i] = (255 shl 24) or (o(0) shl 16) or (o(1) shl 8) or o(2)
-            }
-            Bitmap.createBitmap(px, 90, 120, Bitmap.Config.ARGB_8888)
-        }.getOrNull()
+        runCatching { packs.swatch(p ?: scenes.first(), name) }.onFailure { Log.w(TAG, "Không dựng được ô màu $name", it) }.getOrNull()
     }
 
     private fun save(l: Look) = prefs.edit().putString("look2", l.toJson().toString()).apply()

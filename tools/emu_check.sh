@@ -26,13 +26,13 @@ adb logcat -c
 adb shell am start -W -n vn.auracam.s24/.MainActivity
 sleep 25
 adb exec-out screencap -p > emu/app.png
-for t in "Cảnh" "Mẫu" "Màu" "Làm đẹp" "Ánh sáng"; do tap "$t"; sleep 6; adb exec-out screencap -p > "emu/tab_$t.png"; done
-tap "Cài đặt"; sleep 3; adb exec-out screencap -p > emu/caidat.png; adb shell input keyevent BACK; sleep 3
+for t in "Cảnh" "Mẫu" "Màu" "Làm đẹp" "Ánh sáng"; do tap "$t"; sleep 15; adb exec-out screencap -p > "emu/tab_$t.png"; done
+tap "Cài đặt"; sleep 12; adb exec-out screencap -p > emu/caidat.png; adb shell input keyevent BACK; sleep 10
 tap "Chụp"
 # Chờ ảnh đã ghép (tên không có _goc); GPU mềm của máy ảo chậm hơn điện thoại rất nhiều.
 for i in $(seq 40); do sleep 6; done_photo=$(adb shell ls /sdcard/DCIM/AuraCam 2>/dev/null | tr -d '\r' | grep '^AURA.*jpg$' | grep -v _goc | head -1); [ -n "$done_photo" ] && break; done
 echo "Ảnh ghép: ${done_photo:-chưa có} sau $((i * 6)) giây"; adb exec-out screencap -p > emu/chup.png
-adb shell input keyevent KEYCODE_WAKEUP; tap "Xem ảnh vừa chụp"; sleep 4; adb exec-out screencap -p > emu/xem.png
+adb shell input keyevent KEYCODE_WAKEUP; sleep 20; tap "Xem ảnh vừa chụp"; sleep 12; adb exec-out screencap -p > emu/xem.png
 photos=$(adb shell ls /sdcard/DCIM/AuraCam | tr -d '\r' | tr '\n' ' '); adb pull /sdcard/DCIM/AuraCam emu/anh
 adb logcat -d > emu/logcat.txt
 # Tóm tắt hiện ngay ở trang của lượt chạy.

@@ -56,6 +56,13 @@ class PipelineOnDeviceTest {
         context.contentResolver.delete(b.composite, null, null); photos.release(); vision.release()
     }
 
+    /** Ô xem trước của mọi bảng màu dựng được, và khác nhau thật. */
+    @Test fun everyColourHasASwatch() {
+        val packs = PackRepository(context); val p = packs.all().first(); val t0 = System.nanoTime()
+        val seen = vn.auracam.s24.scene.Lut.BUILTIN.keys.map { packs.swatch(p, it).let { b -> List(12) { i -> b.getPixel(45, i * 10) } } }.toSet()
+        assertEquals(vn.auracam.s24.scene.Lut.BUILTIN.size, seen.size); android.util.Log.i("Swatch", "${seen.size} ô màu trong ${(System.nanoTime() - t0) / 1_000_000} ms")
+    }
+
     @Test fun matteNetRuns() {
         val n = MatteNet.SIDE; val b = Bitmap.createScaledBitmap(figure(900, 1200), n, n, true); val d = ByteBuffer.allocateDirect(n * n * 4); b.copyPixelsToBuffer(d); d.rewind()
         val c = MatteNet(context).cut(Pixels(n, n, d), floatArrayOf(0f, 0f, 1f, 1f)); assertTrue("IS-Net không chạy", c != null); assertTrue(c!!.a.max() > 0.5f)

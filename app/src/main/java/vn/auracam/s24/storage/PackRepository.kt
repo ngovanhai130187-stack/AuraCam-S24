@@ -46,6 +46,22 @@ class PackRepository(private val context: Context) {
     fun lut(p: ScenePack?, name: String): Lut =
         if (name in Lut.BUILTIN || p == null) Lut.builtin(name) else open(p, name).bufferedReader().use(Lut::parseCube)
 
+    private var tile: Pair<String, IntArray>? = null
+
+    /** Ảnh nhỏ của cảnh [p] đã phủ bảng màu [name]. Ảnh cảnh chỉ giải mã một lần cho cả hàng ô màu. */
+    fun swatch(p: ScenePack, name: String): Bitmap {
+        val px = synchronized(this) { tile?.takeIf { it.first == p.id } ?: (p.id to IntArray(TW * TH).also { Bitmap.createScaledBitmap(image(p, 320), TW, TH, true).getPixels(it, 0, TW, 0, 0, TW, TH) }).also { tile = it } }.second
+        val l = lut(p, name); val n = l.n; val out = IntArray(px.size)
+        for (i in px.indices) {
+            val c = px[i]
+            fun q(v: Int) = ((v and 255) * (n - 1) / 255f + 0.5f).toInt()
+            val k = (q(c) * n * n + q(c shr 8) * n + q(c shr 16)) * 3
+            fun o(j: Int) = (l.rgb[k + j].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+            out[i] = (255 shl 24) or (o(0) shl 16) or (o(1) shl 8) or o(2)
+        }
+        return Bitmap.createBitmap(out, TW, TH, Bitmap.Config.ARGB_8888)
+    }
+
     /** Thêm ảnh, video hoặc gói .zip. Trả về gói vừa thêm. */
     fun import(uri: Uri): ScenePack {
         val type = context.contentResolver.getType(uri).orEmpty(); val label = name(uri)
@@ -111,6 +127,7 @@ class PackRepository(private val context: Context) {
     private fun name(u: Uri): String = runCatching { context.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull()?.substringBeforeLast('.')?.take(24) ?: "Cảnh của tôi"
 
     companion object {
+        private const val TW = 90; private const val TH = 120
         val BUILTIN = listOf("moonlit_lake", "moon_sea", "moon_blossom", "moon_lantern", "moon_forest", "starry_ruin", "fairy_glade", "blossom_sunset", "biolume_forest", "misty_forest")
         private const val JSON = "pack.json"
         private const val MAX_BYTES = 300L shl 20
